@@ -562,6 +562,59 @@ func TestProxyFailsOverAfterRepeatedErrors(t *testing.T) {
 	}
 }
 
+// TestProxyChoosesTheProviderOnceTheBodyIsRead checks a call whose body is still arriving
+// when its caller moves on goes to the provider then active.
+func TestProxyChoosesTheProviderOnceTheBodyIsRead(t *testing.T) {
+	failing, _ := fakeProvider(t, http.StatusServiceUnavailable)
+	healthy, hits := fakeProvider(t, http.StatusOK)
+	f := newChainFixture(t, []schema.ModelProvider{
+		{Name: "failing", BaseURL: failing, Model: "m"},
+		{Name: "healthy", BaseURL: healthy, Model: "small"},
+	})
+	body, write := io.Pipe()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.proxy.URL+"/chat/completions", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+f.token)
+	status := make(chan int, 1)
+	go func() {
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			status <- 0
+			return
+		}
+		_ = resp.Body.Close()
+		status <- resp.StatusCode
+	}()
+	// The write returns once the client takes it, so the call is on its way
+	if _, err := io.WriteString(write, `{"model":`); err != nil {
+		t.Fatal(err)
+	}
+	rt, _ := f.reg.routeOf(f.token)
+	inFlight := func() int {
+		rt.mu.Lock()
+		defer rt.mu.Unlock()
+		return rt.inFlight
+	}
+	for deadline := time.Now().Add(5 * time.Second); inFlight() == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the slow call was never admitted")
+		}
+	}
+
+	for range testConfig.FailoverErrors {
+		f.call(t)
+	}
+	if _, err := io.WriteString(write, `"agent-choice"}`); err != nil {
+		t.Fatal(err)
+	}
+	_ = write.Close()
+	if got := <-status; got != http.StatusOK || hits.body != `{"model":"small"}` {
+		t.Fatalf("slow call: status = %d, body at the healthy provider = %q; want 200 with its model", got, hits.body)
+	}
+}
+
 // TestProxyIgnoresRequestErrors checks a 4xx blamed on the request never
 // moves the caller off its provider, and the last provider of a chain keeps
 // serving however often it fails.

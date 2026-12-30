@@ -116,11 +116,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer p.release(rt)
-	index, up := rt.current()
 	body, ok := p.readBody(ctx, w, r)
 	if !ok {
 		return
 	}
+	// Chosen once the body has arrived: the caller may have moved on meanwhile
+	index, up := rt.current()
 	body = withModel(body, up.Model)
 
 	// Recorded before it is forwarded, so no byte goes upstream unrecorded
