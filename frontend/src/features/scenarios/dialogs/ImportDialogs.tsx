@@ -464,10 +464,14 @@ export function ImportGitHubDialog({
 export function RestoreDialog({ open, onClose, taken, onImported, calls }: ImportProps) {
   const list = useResource(calls.trash);
   const [picked, setPicked] = useState('');
-  const [purging, setPurging] = useState(false);
+  // The entry whose deletion the user asked for: the confirmation is about it, whatever is chosen.
+  const [asked, setAsked] = useState<string>();
+  // The action run last, which a failure is about.
+  const [action, setAction] = useState<'restore' | 'deletion'>('restore');
   const imp = useImportId(taken);
   const importing = useSubmit();
   const chosen = list.data?.find((t) => t.name === picked) ?? list.data?.[0];
+  const purging = list.data?.find((t) => t.name === asked);
   const suggest = imp.suggest;
   const scenario = chosen?.scenario;
 
@@ -482,6 +486,7 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
       focusFirstError();
       return;
     }
+    setAction('restore');
     await importing.run(
       () => calls.restore(chosen.name, imp.id),
       () => {
@@ -490,6 +495,7 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
     );
   };
   const purge = async (name: string) => {
+    setAction('deletion');
     await importing.run(
       async () => {
         try {
@@ -501,7 +507,7 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
         }
       },
       () => {
-        setPurging(false);
+        setAsked(undefined);
         list.setData((l) => l?.filter((t) => t.name !== name));
       },
     );
@@ -513,21 +519,21 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
       onClose={onClose}
       title="Restore a deleted scenario"
       busy={importing.busy}
-      busyNote={purging ? 'Deleting it for good.' : 'Restoring the scenario.'}
+      busyNote={action === 'deletion' ? 'Deleting it for good.' : 'Restoring the scenario.'}
       footer={
         !chosen ? undefined : purging ? (
           <>
             <Button
               label="Keep it"
               onClick={() => {
-                setPurging(false);
+                setAsked(undefined);
               }}
             />
             <Button
               label="Delete permanently"
               variant="danger"
               busy={importing.busy}
-              onClick={() => void purge(chosen.name)}
+              onClick={() => void purge(purging.name)}
             />
           </>
         ) : (
@@ -537,7 +543,8 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
                 label="Delete permanently"
                 variant="ghost"
                 onClick={() => {
-                  setPurging(true);
+                  importing.clear();
+                  setAsked(chosen.name);
                 }}
               />
               <Button label="Cancel" onClick={close} />
@@ -552,15 +559,15 @@ export function RestoreDialog({ open, onClose, taken, onImported, calls }: Impor
         )
       }
     >
-      <Failure text={importing.failure} what={purging ? 'deletion' : 'restore'} />
+      <Failure text={importing.failure} what={action} />
       {list.status === 'failed' && (
         <LoadFailedNotice what="the deleted scenarios" reason={list.failure} onRetry={list.reload} />
       )}
       {list.status === 'loading' && <Skeleton width={0.8} />}
       {list.data?.length === 0 && <p>The trash is empty.</p>}
-      {chosen && purging && (
-        <Banner tone="warning" title={`Delete ${chosen.scenario} permanently?`}>
-          Its files, passwords, local history and recorded runs cannot be brought back.
+      {purging && (
+        <Banner tone="warning" title={`Delete ${purging.scenario} permanently?`}>
+          {`Deleted ${formatFull(purging.deletedAt)}. Its files, passwords, local history and recorded runs cannot be brought back.`}
         </Banner>
       )}
       {chosen && !purging && (
