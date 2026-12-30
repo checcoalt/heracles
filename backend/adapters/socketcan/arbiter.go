@@ -50,7 +50,6 @@ type busEvent struct {
 type txError struct {
 	member         int
 	kind, location byte
-	ack            bool
 	counted        bool
 }
 
@@ -147,7 +146,7 @@ func (a *arbiter) enqueue(from int, frame [FrameSize]byte, now time.Time) error 
 	if !c.online {
 		return fmt.Errorf("member %d: %w", from, errOffBus)
 	}
-	if c.busOff && now.Before(c.restartAt) {
+	if c.busOff() && now.Before(c.restartAt) {
 		return fmt.Errorf("member %d: %w", from, errBusOff)
 	}
 	if len(a.queues[from]) >= a.txQueueFrames {
@@ -224,7 +223,7 @@ func later(x, y time.Time) time.Time {
 // its controller may transmit. ok is false for an empty queue or a bus-off
 // controller.
 func (a *arbiter) ready(i int) (at time.Time, ok bool) {
-	if len(a.queues[i]) == 0 || a.ctrl[i].busOff {
+	if len(a.queues[i]) == 0 || a.ctrl[i].busOff() {
 		return time.Time{}, false
 	}
 	return later(a.queues[i][0].arrived, a.ctrl[i].eligibleAt), true
@@ -247,7 +246,7 @@ func (a *arbiter) slot() (start time.Time, ok bool) {
 func (a *arbiter) nextRecovery() (at time.Time, member int, ok bool) {
 	for i := range a.ctrl {
 		c := &a.ctrl[i]
-		if !c.busOff {
+		if !c.busOff() {
 			continue
 		}
 		from := later(c.countedUntil, a.busFreeAt)
@@ -273,7 +272,7 @@ func (a *arbiter) begin(start time.Time) {
 	idleSequence := a.bitTime(recoveryRecessiveBits)
 	for i := range a.ctrl {
 		c := &a.ctrl[i]
-		if from := later(c.countedUntil, a.busFreeAt); c.busOff && start.After(from) {
+		if from := later(c.countedUntil, a.busFreeAt); c.busOff() && start.After(from) {
 			c.recovered += int(start.Sub(from) / idleSequence)
 			c.countedUntil = start
 		}
@@ -302,7 +301,7 @@ func (a *arbiter) begin(start time.Time) {
 func (a *arbiter) resolve(contenders []int, start time.Time) *attempt {
 	att := &attempt{transmitters: contenders}
 	for i, c := range a.ctrl {
-		if c.online && !c.busOff && !slices.Contains(contenders, i) {
+		if c.online && !c.busOff() && !slices.Contains(contenders, i) {
 			att.receivers = append(att.receivers, i)
 		}
 	}
@@ -341,7 +340,7 @@ func (a *arbiter) resolve(contenders []int, start time.Time) *attempt {
 		anyActive := slices.ContainsFunc(alive, func(m int) bool { return a.ctrl[m].errorActive() })
 		for _, m := range alive {
 			// An error-passive transmitter counts it only if another's active flag disturbs its passive one
-			att.failed = append(att.failed, txError{member: m, kind: unix.CAN_ERR_PROT_TX, location: unix.CAN_ERR_PROT_LOC_ACK, ack: true, counted: anyActive})
+			att.failed = append(att.failed, txError{member: m, kind: unix.CAN_ERR_PROT_TX, location: unix.CAN_ERR_PROT_LOC_ACK, counted: anyActive})
 		}
 		ackErrorBits := len(streams[alive[0]]) + 2 + errorFlagBits + errorDelimiterBits + intermissionBits
 		att.end = start.Add(a.bitTime(ackErrorBits))
@@ -463,7 +462,7 @@ func (a *arbiter) finish() []busEvent {
 	// A restarted bus-off controller sees the attempt's recessive trailer as one recovery sequence
 	for i := range a.ctrl {
 		c := &a.ctrl[i]
-		if c.busOff && !att.end.Before(c.restartAt) {
+		if c.busOff() && !att.end.Before(c.restartAt) {
 			c.recovered++
 			c.countedUntil = att.end
 		}
@@ -489,7 +488,7 @@ func (a *arbiter) finish() []busEvent {
 		if f.counted {
 			c.transmitError()
 		}
-		out = append(out, busEvent{at: att.end, frame: c.busErrorFrame(f.kind, f.location, f.ack), from: []int{f.member}})
+		out = append(out, busEvent{at: att.end, frame: c.busErrorFrame(f.kind, f.location), from: []int{f.member}})
 	}
 
 	// An error-passive transmitter suspends its next transmission
@@ -501,7 +500,7 @@ func (a *arbiter) finish() []busEvent {
 
 	for i := range a.ctrl {
 		c := &a.ctrl[i]
-		if c.busOff && c.recovered >= recoveryOccurrences {
+		if c.busOff() && c.recovered >= recoveryOccurrences {
 			out = append(out, a.recover(i, att.end))
 			continue
 		}

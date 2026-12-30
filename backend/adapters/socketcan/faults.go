@@ -71,12 +71,11 @@ func counterState(count int) errState {
 }
 
 // controller is one member's fault-confinement state: whether it is on the bus,
-// its error counters, whether it is bus-off, and when it may transmit again. The
+// its error counters, which also tell bus-off, and when it may transmit again. The
 // zero value is a member off the bus.
 type controller struct {
 	online   bool
 	tec, rec int
-	busOff   bool
 	// reported is the state the member's application was last told.
 	reported errState
 	// eligibleAt is the earliest time the member may start a transmission:
@@ -93,10 +92,15 @@ type controller struct {
 
 // state is the controller's current fault-confinement state.
 func (c *controller) state() errState {
-	if c.busOff {
+	if c.busOff() {
 		return stateBusOff
 	}
 	return max(counterState(c.tec), counterState(c.rec))
+}
+
+// busOff reports whether the controller is bus-off, which only a recovery ends.
+func (c *controller) busOff() bool {
+	return c.tec >= busOffLimit
 }
 
 // errorActive reports whether the controller signals errors with dominant
@@ -121,12 +125,9 @@ func (c *controller) received() {
 }
 
 // transmitError applies an error flag sent as transmitter, entering bus-off
-// past busOffLimit.
+// at busOffLimit.
 func (c *controller) transmitError() {
 	c.tec += errorPenalty
-	if c.tec >= busOffLimit {
-		c.busOff = true
-	}
 }
 
 // stateFrame is the error frame a SocketCAN driver reports when the
@@ -166,10 +167,11 @@ func (c *controller) restartFrame() [FrameSize]byte {
 
 // busErrorFrame is the error frame a SocketCAN driver with bus-error
 // reporting would raise for one protocol error: the error type (data[2]),
-// its location (data[3]), and CAN_ERR_ACK for a missing acknowledgement.
-func (c *controller) busErrorFrame(kind, location byte, ack bool) [FrameSize]byte {
+// its location (data[3]), and CAN_ERR_ACK for one in the ACK slot, a missing
+// acknowledgement.
+func (c *controller) busErrorFrame(kind, location byte) [FrameSize]byte {
 	id := uint32(unix.CAN_ERR_PROT | unix.CAN_ERR_BUSERROR)
-	if ack {
+	if location == unix.CAN_ERR_PROT_LOC_ACK {
 		id |= unix.CAN_ERR_ACK
 	}
 	var data [8]byte
