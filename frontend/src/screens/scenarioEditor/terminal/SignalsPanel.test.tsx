@@ -124,7 +124,11 @@ describe('SignalsPanel', () => {
       fail(new Error('away'));
       await Promise.resolve();
     });
-    expect(screen.getByRole('alert').textContent).toMatch(/1 min ago/);
+    // The alert is read whole when its text moves: it gives the date and time, not how long ago it was
+    const told = screen.getByRole('alert').textContent;
+    expect(told).toMatch(/the values of \d+ \w+ \d{4}, \d\d:\d\d\./);
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(screen.getByRole('alert').textContent).toBe(told);
     expect(screen.getByText('level')).toBeTruthy();
   });
 
