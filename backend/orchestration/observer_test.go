@@ -208,13 +208,13 @@ nodes:
 type fakeProvenance struct {
 	p   domainvcs.Provenance
 	err error
-	// seen is whether the snapshot handed over held the scenario's sources.
-	seen bool
+	// seen is whether the last snapshot handed over held the scenario's sources.
+	seen atomic.Bool
 }
 
 func (f *fakeProvenance) SnapshotProvenance(_ context.Context, _, _ string, snap *storage.Snapshot) (domainvcs.Provenance, error) {
 	_, err := os.Stat(filepath.Join(snap.SrcDir(), "scenario.yaml"))
-	f.seen = err == nil
+	f.seen.Store(err == nil)
 	return f.p, f.err
 }
 
@@ -229,8 +229,8 @@ func TestDeployRecordsSourceProvenance(t *testing.T) {
 	o.UseSourceProvenance(prov)
 	id := deployedRunID(t, o)
 	r := readRun(t, root, id)
-	if !prov.seen || r.Source == nil || *r.Source != (observer.Source{Tree: "tree-1", Commit: "commit-1", Clean: true}) {
-		t.Fatalf("source = %+v (snapshot seen %v)", r.Source, prov.seen)
+	if !prov.seen.Load() || r.Source == nil || *r.Source != (observer.Source{Tree: "tree-1", Commit: "commit-1", Clean: true}) {
+		t.Fatalf("source = %+v (snapshot seen %v)", r.Source, prov.seen.Load())
 	}
 	if err := destroy(context.Background(), o); err != nil {
 		t.Fatalf("Destroy() = %v", err)
@@ -300,13 +300,13 @@ func TestFailedDeployClosesRunAsFailed(t *testing.T) {
 		t.Fatalf("Deploy() = %v", err)
 	}
 
-	// The run is the only directory under observed/
+	// The run is the only one under observed/, and is there once its run.json is
 	var id string
 	deadline := time.Now().Add(2 * time.Second)
 	for id == "" {
-		entries, _ := os.ReadDir(filepath.Join(root, "demo", observer.DirName))
-		if len(entries) == 1 {
-			id = entries[0].Name()
+		runs, _ := filepath.Glob(filepath.Join(root, "demo", observer.DirName, "*", "run.json"))
+		if len(runs) == 1 {
+			id = filepath.Base(filepath.Dir(runs[0]))
 		} else if time.Now().After(deadline) {
 			t.Fatal("no run was opened")
 		}

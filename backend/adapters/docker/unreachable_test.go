@@ -49,14 +49,6 @@ func deadSocket(t *testing.T) string {
 // daemon cannot be reached are told apart from the ones of a daemon that
 // answered, or that accepted the request and never answered.
 func TestDaemonUnreachable(t *testing.T) {
-	refused, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	refusedAddr := refused.Addr().String()
-	if err := refused.Close(); err != nil {
-		t.Fatal(err)
-	}
 	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, `{"message":"the daemon is unwell"}`, http.StatusInternalServerError)
 	}))
@@ -78,7 +70,8 @@ func TestDaemonUnreachable(t *testing.T) {
 	}{
 		{"socket missing", "unix://" + filepath.Join(t.TempDir(), "absent.sock"), true},
 		{"socket nobody listens on", "unix://" + deadSocket(t), true},
-		{"tcp connection refused", "tcp://" + refusedAddr, true},
+		// A reserved port: the system gives it to no listener that asks for a free one
+		{"tcp connection refused", "tcp://127.0.0.1:1", true},
 		{"daemon answers with an error", "tcp://" + strings.TrimPrefix(failing.URL, "http://"), false},
 		{"daemon accepts and never answers", "tcp://" + strings.TrimPrefix(silent.URL, "http://"), false},
 	}
