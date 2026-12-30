@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { LogView } from './LogView';
@@ -60,6 +60,25 @@ describe('LogView', () => {
     expect(size()).toBe('1.5rem');
     expect(button('Larger text').getAttribute('aria-disabled')).toBe('true');
     localStorage.clear();
+  });
+
+  it.each([true, false])('stays where the reader scrolled when lines come, live %s', (live) => {
+    const { rerender } = render(<LogView label="a" lines={LINES} live={live} />);
+    const log = screen.getByRole('log');
+    Object.defineProperty(log, 'scrollHeight', { get: () => 1000 });
+    Object.defineProperty(log, 'clientHeight', { get: () => 100 });
+    const more = (n: number) => {
+      rerender(<LogView label="a" lines={Array.from({ length: n }, () => LINES).flat()} live={live} />);
+      return log.scrollTop;
+    };
+    expect(more(2)).toBe(1000);
+    log.scrollTop = 300;
+    fireEvent.scroll(log);
+    expect(more(3)).toBe(300);
+    // Back at the end, it follows again
+    log.scrollTop = 900;
+    fireEvent.scroll(log);
+    expect(more(4)).toBe(1000);
   });
 
   it('announces new lines only when live', () => {

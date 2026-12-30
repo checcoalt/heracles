@@ -21,7 +21,8 @@ In code: `<LogView label="deploy.log" lines={lines} live />`
   horizontal scrolling.
 - "Smaller text" and "Larger text" (`LogTextSize`) change the text of every log, from 10 to 24 px, and the
   browser remembers it.
-- A live log follows its end; scrolling up stops following and shows "Follow" to come back.
+- A log follows its end as lines come. Scrolling up stops that, and a live log then shows "Follow";
+  scrolling back to the end resumes it.
 - The log is a focusable region, so the keyboard can scroll it.
 - New lines of a live log are announced politely; a finished log is not announced.
 
