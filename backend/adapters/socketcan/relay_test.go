@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -469,6 +470,42 @@ func TestRelayTapReportsBusTime(t *testing.T) {
 	if gap := second.Sub(first); gap != frameTime(h, bitrate) {
 		t.Fatalf("tap times %s apart, want exactly %s", gap, frameTime(h, bitrate))
 	}
+}
+
+// slowConn is a fakeConn whose writes each take delay.
+type slowConn struct {
+	*fakeConn
+	delay time.Duration
+}
+
+// WriteFrame records frame on out after delay.
+func (s slowConn) WriteFrame(frame [FrameSize]byte) error {
+	time.Sleep(s.delay)
+	return s.fakeConn.WriteFrame(frame)
+}
+
+// TestRelaySlowWriteDoesNotDelayTheNextFrame checks the time a member takes to receive a
+// frame does not add to the wait for the next one, which ends on the bus meanwhile.
+func TestRelaySlowWriteDoesNotDelayTheNextFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const (
+			bitrate = 200 // a frame lasts about 250ms
+			delay   = 200 * time.Millisecond
+		)
+		late := make(chan time.Duration, 2)
+		a, b := newFakeConn(), slowConn{fakeConn: newFakeConn(), delay: delay}
+		a.in <- rawFrame(0x7, 0)
+		a.in <- rawFrame(0x7, 0)
+		r := startRelay(t, []Conn{a, b}, bitrate, testQueueFrames, testRestart, func(at time.Time, _ int, _ [FrameSize]byte) {
+			late <- time.Since(at)
+		})
+		defer func() { _ = r.Stop() }()
+
+		<-late
+		if got := <-late; got != 0 {
+			t.Fatalf("second frame delivered %s after its end, want no trace of the %s write before it", got, delay)
+		}
+	})
 }
 
 // TestRelayDropsPastAFullQueue checks a member that outpaces the bus loses

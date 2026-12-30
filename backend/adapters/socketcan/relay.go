@@ -192,10 +192,9 @@ func (r *Relay) deliver() {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
-		// Advance the bus to now and read when it next changes
+		// Advance the bus and read when it next changes
 		r.mu.Lock()
-		now := time.Now()
-		events := r.arb.step(now)
+		events := r.arb.step(time.Now())
 		next, pending := r.arb.nextEvent()
 		sending := r.arb.current != nil
 		seats := r.seats
@@ -205,9 +204,9 @@ func (r *Relay) deliver() {
 			r.broadcast(ev, seats)
 		}
 
-		// Sleep until the bus next changes, or a new frame is queued
+		// Sleep until the bus next changes, or a new frame is queued; the writes took time
 		var tick <-chan time.Time
-		if wait := next.Sub(now); sending && wait < precisePause {
+		if wait := time.Until(next); sending && wait < precisePause {
 			// Nothing changes before the frame on the bus ends
 			pause := unix.NsecToTimespec(wait.Nanoseconds())
 			_ = unix.Nanosleep(&pause, nil) // cut short, the next round waits again
