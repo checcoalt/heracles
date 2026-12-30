@@ -36,11 +36,12 @@ func NewRegistry() *Registry {
 	return &Registry{routes: map[string]*route{}, tokens: map[Caller]string{}}
 }
 
-// Issue mints a fresh random token for the actor node of scenario, bound to
-// its provider chain, and returns it. The caller's previous token stops
-// working, and the new one starts from the chain's first provider. It fails
-// when a name is not a single path element (both become record directories)
-// or the chain is empty or holds a base URL that is not absolute http(s).
+// Issue returns the token of the actor node of scenario, bound to its provider
+// chain and starting from the first provider. The caller keeps its token until
+// Revoke, so a container made with it stays valid; one with none gets a fresh
+// random token. It fails when a name is not a single path element (both become
+// record directories) or the chain is empty or holds a base URL that is not
+// absolute http(s).
 func (r *Registry) Issue(scenario, node string, providers []schema.ModelProvider) (string, error) {
 	// Refuse names that could escape the per-caller record directory
 	for _, name := range []string{scenario, node} {
@@ -53,18 +54,19 @@ func (r *Registry) Issue(scenario, node string, providers []schema.ModelProvider
 	if err != nil {
 		return "", err
 	}
-	buf := make([]byte, tokenBytes)
-	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("modelproxy: mint token: %w", err)
-	}
-	token := hex.EncodeToString(buf)
 
-	// Replace the caller's previous token, if any
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	delete(r.routes, r.tokens[c])
+	token, ok := r.tokens[c]
+	if !ok {
+		buf := make([]byte, tokenBytes)
+		if _, err := rand.Read(buf); err != nil {
+			return "", fmt.Errorf("modelproxy: mint token: %w", err)
+		}
+		token = hex.EncodeToString(buf)
+		r.tokens[c] = token
+	}
 	r.routes[token] = rt
-	r.tokens[c] = token
 	return token, nil
 }
 

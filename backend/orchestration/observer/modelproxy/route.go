@@ -18,7 +18,7 @@ type upstream struct {
 
 // route is one caller's ordered provider chain and the failover state over
 // it: the provider now serving the caller and its consecutive failures. It
-// only moves forward; a new token starts a new route.
+// only moves forward; issuing the token again starts a new route.
 type route struct {
 	caller    Caller
 	upstreams []upstream

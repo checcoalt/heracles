@@ -126,9 +126,9 @@ func TestTeardownRevokesActorIdentities(t *testing.T) {
 	}
 }
 
-// TestResetActorReissuesIdentity checks a reset actor gets a fresh
-// token minted for it.
-func TestResetActorReissuesIdentity(t *testing.T) {
+// TestResetActorAsksForItsIdentity checks a reset asks for the actor's token
+// again.
+func TestResetActorAsksForItsIdentity(t *testing.T) {
 	creds := &fakeCredentials{}
 	nodes := []schema.Node{actorNode()}
 	m := actorManager(&fakeDeployer{}, creds, &fakeEgressRules{})
@@ -139,7 +139,7 @@ func TestResetActorReissuesIdentity(t *testing.T) {
 		t.Fatalf("Reset() = %v", err)
 	}
 	if !reflect.DeepEqual(creds.issued, []string{"attacker", "attacker"}) {
-		t.Fatalf("issued = %v, want one mint per container", creds.issued)
+		t.Fatalf("issued = %v, want one issue per container", creds.issued)
 	}
 }
 

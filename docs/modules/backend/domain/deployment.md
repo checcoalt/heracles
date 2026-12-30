@@ -123,7 +123,7 @@ classDiagram
 
 ```mermaid
 flowchart TD
-    B[Revoke actor tokens, pin egress hostnames] --> C[Ensure the scenario network]
+    B[Pin egress hostnames] --> C[Ensure the scenario network]
     C --> D[Install the subnet-wide boundary]
     D --> E[Build framework and derived images, pull registry images]
     E --> F[Compile every node's spec, stage its files]

@@ -100,7 +100,7 @@ flowchart TD
     T -->|no| X[stay]
 ```
 
-Only the active provider's outcomes count: a reply from a provider already left behind is ignored. The last provider of a chain is never left. An error status counts as soon as it arrives, any other once its body has been relayed. An answer its actor leaves before the end is a success, since clients close a stream at its last event. A call its actor gives up before the reply says nothing of the provider, even when the actor gave up because the provider was slow: it is recorded as failed and does not count. A call whose record broke while it was relayed is the proxy's failure, not the provider's: it is answered 500, or cut when the answer has begun, and does not count. A new token, issued at every deploy, starts again from the first provider.
+Only the active provider's outcomes count: a reply from a provider already left behind is ignored. The last provider of a chain is never left. An error status counts as soon as it arrives, any other once its body has been relayed. An answer its actor leaves before the end is a success, since clients close a stream at its last event. A call its actor gives up before the reply says nothing of the provider, even when the actor gave up because the provider was slow: it is recorded as failed and does not count. A call whose record broke while it was relayed is the proxy's failure, not the provider's: it is answered 500, or cut when the answer has begun, and does not count. A deploy, which issues a new token, and a node's reset, which keeps the one it has, start again from the first provider.
 
 ## Boundaries
 
@@ -122,7 +122,7 @@ flowchart LR
 ```
 
 - **Config:** `[observer.model_proxy]` in the [configuration reference](../../../../config-reference.md). The package reads `allowed_paths`, `failover_errors` and `max_request_bytes` (through `Config`); `listen` and the timeouts are applied by the composition root's server.
-- **Wiring:** [`domain/deployment`](../../domain/deployment.md) issues a token into each actor's environment (`OPENAI_API_KEY`, with `OPENAI_BASE_URL` pointing at the proxy on the scenario's gateway), restricts the actor's egress to the proxy's port, and revokes the scenario's tokens at teardown and before each deploy.
+- **Wiring:** [`domain/deployment`](../../domain/deployment.md) puts each actor's token into its environment (`OPENAI_API_KEY`, with `OPENAI_BASE_URL` pointing at the proxy on the scenario's gateway), restricts the actor's egress to the proxy's port, and revokes the scenario's tokens at teardown.
 - **Host resources:** the listening socket (served by `cmd/heracles`), outbound HTTP(S) connections to the providers from the host's network (`localhost` included), and files under the run directory.
 
 ## Invariants and errors
