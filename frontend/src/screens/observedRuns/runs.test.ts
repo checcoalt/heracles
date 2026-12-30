@@ -13,6 +13,7 @@ import {
   olderThan,
   outcomeOf,
   sdkSnippet,
+  scenarioOptions,
   spaceByScenario,
   startedText,
   timelineOf,
@@ -118,6 +119,14 @@ describe('space and clean-up', () => {
     expect(spaceByScenario(runs)).toEqual([
       { scenarioId: 'swat', runs: 3, bytes: 1014 },
       { scenarioId: 'dam', runs: 1, bytes: 50 },
+    ]);
+  });
+
+  it('offers all the scenarios, then each one with runs, largest first', () => {
+    expect(scenarioOptions(runs, (id) => id.toUpperCase())).toEqual([
+      { value: '', label: 'All scenarios' },
+      { value: 'swat', label: 'SWAT' },
+      { value: 'dam', label: 'DAM' },
     ]);
   });
 

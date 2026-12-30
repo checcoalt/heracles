@@ -1,6 +1,6 @@
 /** Pure logic of the Observed Runs page: outcomes, filters, sums, timeline and file groups. */
 import { count } from '../../format/plural';
-import { formatFull, type TagTone, type TimelineEvent } from '../../components';
+import { formatFull, type SelectOption, type TagTone, type TimelineEvent } from '../../components';
 import { formatBytes } from '../../format/bytes';
 import { clock } from '../../format/clock';
 import {
@@ -183,6 +183,17 @@ export function spaceByScenario(
     by.set(r.scenarioId, cur);
   }
   return [...by.values()].sort((a, b) => b.bytes - a.bytes);
+}
+
+/** The choices of a scenario filter: all of them, then each one that has runs, by the space they take. */
+export function scenarioOptions(
+  runs: readonly ObservedRun[],
+  nameOf: (scenarioId: string) => string,
+): SelectOption[] {
+  return [
+    { value: '', label: 'All scenarios' },
+    ...spaceByScenario(runs).map((s) => ({ value: s.scenarioId, label: nameOf(s.scenarioId) })),
+  ];
 }
 
 /** The total size of some runs. */

@@ -150,6 +150,34 @@ describe('ObservedRunsPage', { timeout: 60_000 }, () => {
     expect(shown).toBe('Delete 3 runs');
   });
 
+  it('offers to clean up one scenario also when the names did not load', async () => {
+    renderPage({ scenarios: [] });
+    await screen.findByRole('table');
+    await userEvent.click(screen.getByRole('button', { name: 'Clean up' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.selectOptions(dialog.getByRole('combobox', { name: 'Scenarios' }), 'modbus-basics');
+    expect(dialog.getByRole('button', { name: 'Delete 2 runs' })).toBeTruthy();
+  });
+
+  it('keeps the scenario chosen for a clean up when a failed one took its runs', async () => {
+    let left = SAMPLE_RUNS;
+    renderPage({
+      load: () => Promise.resolve(left),
+      deleteRuns: () => {
+        left = SAMPLE_RUNS.filter((r) => r.scenarioId !== 'modbus-basics');
+        return Promise.reject(new Error('the answer was lost'));
+      },
+    });
+    await screen.findByRole('table');
+    await userEvent.click(screen.getByRole('button', { name: 'Clean up' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const choice = dialog.getByRole<HTMLSelectElement>('combobox', { name: 'Scenarios' });
+    await userEvent.selectOptions(choice, 'modbus-basics');
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete 2 runs' }));
+    expect(await dialog.findByText('No run started before then.')).toBeTruthy();
+    expect(choice.value).toBe('modbus-basics');
+  });
+
   it('says how to get runs when there are none', async () => {
     renderPage({ load: () => Promise.resolve([]) });
     expect(await screen.findByText('No runs recorded yet')).toBeTruthy();

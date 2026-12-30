@@ -40,6 +40,7 @@ import {
   OUTCOME,
   outcomeOf,
   runKey,
+  scenarioOptions,
   shortId,
   spaceByScenario,
   startedText,
@@ -223,10 +224,7 @@ export function ObservedRunsPage({
       matchesStarted(r, filters.started, now),
   );
   const space = spaceByScenario(all);
-  const scenarioOptions: SelectOption[] = [
-    { value: '', label: 'All scenarios' },
-    ...space.map((s) => ({ value: s.scenarioId, label: nameOf(s.scenarioId) })),
-  ];
+  const inScenarios = scenarioOptions(all, nameOf);
   const setF = (change: Partial<Filters>) => {
     setFilters(change);
   };
@@ -397,7 +395,7 @@ export function ObservedRunsPage({
                 <>
                   <Select
                     label="Scenario"
-                    options={scenarioOptions}
+                    options={inScenarios}
                     value={filters.scenario}
                     onChange={(e) => {
                       setF({ scenario: e.target.value });
@@ -422,7 +420,7 @@ export function ObservedRunsPage({
                 </>
               }
               active={[
-                ...chip('scenario', 'Scenario', scenarioOptions),
+                ...chip('scenario', 'Scenario', inScenarios),
                 ...chip('outcome', 'Outcome', OUTCOMES),
                 ...chip('started', 'Started', STARTED),
               ]}
@@ -472,7 +470,6 @@ export function ObservedRunsPage({
             setCleanUp(false);
           }}
           runs={runs}
-          scenarios={scenarios}
           nameOf={nameOf}
           onConfirm={remove}
         />

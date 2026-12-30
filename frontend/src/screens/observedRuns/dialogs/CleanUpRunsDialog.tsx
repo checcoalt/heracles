@@ -2,8 +2,8 @@ import { count } from '../../../format/plural';
 import { useState } from 'react';
 import { Banner, Dialog, FieldGroup, NumberField, Select, type SelectOption } from '../../../components';
 import { formatBytes } from '../../../format/bytes';
-import { ageCutoff, olderThan, totalBytes, type AgeUnit } from '../runs';
-import type { ObservedRun, ScenarioRef } from '../types';
+import { ageCutoff, olderThan, scenarioOptions, totalBytes, type AgeUnit } from '../runs';
+import type { ObservedRun } from '../types';
 import { RunList } from './DeleteRunsDialog';
 import { useSubmit } from '../../../hooks/useSubmit';
 
@@ -26,7 +26,6 @@ export interface CleanUpRunsDialogProps {
   open: boolean;
   onClose: () => void;
   runs: readonly ObservedRun[];
-  scenarios: readonly ScenarioRef[];
   nameOf: (scenarioId: string) => string;
   /** Deletes exactly the runs previewed; a rejection keeps the dialog open with the reason. */
   onConfirm: (runs: readonly ObservedRun[]) => Promise<void>;
@@ -39,32 +38,21 @@ export interface CleanUpRunsDialogProps {
  * the space freed, and the deletion sends exactly those runs, so it matches what was shown. A run
  * still recording is never part of it.
  */
-export function CleanUpRunsDialog({
-  open,
-  onClose,
-  runs,
-  scenarios,
-  nameOf,
-  onConfirm,
-  now,
-}: CleanUpRunsDialogProps) {
+export function CleanUpRunsDialog({ open, onClose, runs, nameOf, onConfirm, now }: CleanUpRunsDialogProps) {
   const [age, setAge] = useState('7');
   const [amount, setAmount] = useState<number | null>(12);
   // What the amount's text stands for while it is typed: the preview and the deletion follow it.
   const [typed, setTyped] = useState<number | null>();
   const [unit, setUnit] = useState<AgeUnit>('hours');
   const [scenario, setScenario] = useState('');
+  // The choices stay as the dialog opened: the one selected may lose its runs meanwhile
+  const [scenarios] = useState(() => scenarioOptions(runs, nameOf));
   const { busy, failure: error, run } = useSubmit();
   const [at] = useState(() => now ?? new Date());
 
   const custom = age === CUSTOM;
   const cutoff = !custom ? ageCutoff(Number(age), 'days', at) : typed ? ageCutoff(typed, unit, at) : null;
   const going = cutoff ? olderThan(runs, cutoff, scenario) : [];
-  const withRuns = scenarios.filter((s) => runs.some((r) => r.scenarioId === s.id));
-  const scenarioOptions: SelectOption[] = [
-    { value: '', label: 'All scenarios' },
-    ...withRuns.map((s) => ({ value: s.id, label: s.name })),
-  ];
 
   return (
     <Dialog
@@ -123,7 +111,7 @@ export function CleanUpRunsDialog({
         )}
         <Select
           label="Scenarios"
-          options={scenarioOptions}
+          options={scenarios}
           value={scenario}
           onChange={(e) => {
             setScenario(e.target.value);
