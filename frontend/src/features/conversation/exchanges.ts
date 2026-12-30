@@ -56,10 +56,13 @@ export function parseExchanges(text: string): { calls: ModelExchange[]; unreadab
   return { calls, unreadable };
 }
 
-/** A call's outcome as a Tag: the HTTP status, or "No response". */
+/** A call's outcome as a Tag: the HTTP status, "cut short" for a success that broke, or "No response". */
 export function callStatus(c: ModelExchange): { label: string; tone: TagTone } {
   if (c.status === 0) return { label: 'No response', tone: 'danger' };
-  if (c.status >= 200 && c.status < 300) return { label: String(c.status), tone: 'success' };
+  if (c.status >= 200 && c.status < 300)
+    return c.error
+      ? { label: `${String(c.status)}, cut short`, tone: 'danger' }
+      : { label: String(c.status), tone: 'success' };
   return { label: String(c.status), tone: c.status >= 500 || c.status === 429 ? 'danger' : 'warning' };
 }
 
