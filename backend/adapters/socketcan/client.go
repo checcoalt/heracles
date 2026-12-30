@@ -99,13 +99,14 @@ func openSocket(ctx context.Context, netnsPath, iface string) (Conn, error) {
 }
 
 // openBoundCANSocket opens a CAN_RAW socket bound to iface in the calling
-// thread's namespace and returns its descriptor, or -1 on error.
+// thread's namespace and returns its descriptor, which no child process
+// inherits, or -1 on error.
 func openBoundCANSocket(iface string) (int, error) {
 	link, err := net.InterfaceByName(iface)
 	if err != nil {
 		return -1, fmt.Errorf("find interface %q: %w", iface, err)
 	}
-	fd, err := unix.Socket(unix.AF_CAN, unix.SOCK_RAW, unix.CAN_RAW)
+	fd, err := unix.Socket(unix.AF_CAN, unix.SOCK_RAW|unix.SOCK_CLOEXEC, unix.CAN_RAW)
 	if err != nil {
 		return -1, fmt.Errorf("open CAN socket: %w", err)
 	}

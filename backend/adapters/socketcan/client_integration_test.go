@@ -12,11 +12,13 @@ import (
 
 	nl "github.com/vishvananda/netlink"
 	"github.com/vishvananda/netns"
+	"golang.org/x/sys/unix"
 )
 
 // TestCreateOpenRemoveIntegration creates a vcan interface in a named netns,
-// round-trips a frame between two CAN_RAW sockets through vcan loopback, and
-// removes it. Needs root and the vcan module; teardown is deferred.
+// checks a child process would not inherit a socket on it, round-trips a frame
+// between two CAN_RAW sockets through vcan loopback, and removes it. Needs root
+// and the vcan module; teardown is deferred.
 func TestCreateOpenRemoveIntegration(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("socketcan integration test needs root")
@@ -83,6 +85,15 @@ func TestCreateOpenRemoveIntegration(t *testing.T) {
 		t.Fatalf("OpenSocket() = %v", err)
 	}
 	defer func() { _ = conn.Close() }()
+	if raw, err := conn.(*socketConn).f.SyscallConn(); err != nil {
+		t.Fatalf("SyscallConn() = %v", err)
+	} else if err := raw.Control(func(fd uintptr) {
+		if flags, err := unix.FcntlInt(fd, unix.F_GETFD, 0); err != nil || flags&unix.FD_CLOEXEC == 0 {
+			t.Errorf("descriptor flags = %#x, %v, want close-on-exec: a child process would inherit the socket", flags, err)
+		}
+	}); err != nil {
+		t.Fatalf("Control() = %v", err)
+	}
 	// The reader must be bound before the write: vcan delivers a frame only
 	// to sockets that exist when it is sent.
 	reader, err := c.OpenSocket(t.Context(), netnsPath, iface)
