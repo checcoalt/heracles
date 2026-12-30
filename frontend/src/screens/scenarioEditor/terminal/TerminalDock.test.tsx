@@ -379,6 +379,15 @@ describe('TerminalDock log tools', () => {
     expect(text.split('\n')[0]).toBe('14:02:11.204 INFO  [orchestration] "starting signal bus"');
   });
 
+  it('downloads the log of each group from its own row', async () => {
+    const onDownload = vi.fn();
+    render(<Dock onDownload={onDownload} initial={{ second: ['plc-1-logs'] }} />);
+    // The left group shows the deploy, the right one a node
+    await userEvent.click(screen.getByRole('button', { name: 'Download the full log' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Download the lines kept' }));
+    expect(onDownload.mock.calls.map(([name]) => name as string)).toEqual(['deploy.log', 'plc-1-logs.log']);
+  });
+
   it('downloads the whole log of a node from the backend, or the lines kept once it is gone', async () => {
     const onDownload = vi.fn();
     const onDownloadNodeLog = vi.fn();
