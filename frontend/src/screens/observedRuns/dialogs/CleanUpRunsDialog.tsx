@@ -87,7 +87,7 @@ export function CleanUpRunsDialog({
       }}
     >
       {error && (
-        <Banner tone="danger" live title="Nothing was deleted.">
+        <Banner tone="danger" live title="The deletion did not finish.">
           {error}
         </Banner>
       )}

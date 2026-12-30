@@ -85,9 +85,14 @@ export function RunPage(props: RunPageProps) {
   const readOn = useCallback((path: string, offset: number) => readFrom(ref, path, offset), [readFrom, ref]);
 
   const remove = async (targets: readonly ObservedRun[]) => {
-    const freed = await deleteRuns(
-      targets.map(({ scenarioId: s, runId: r }) => ({ scenarioId: s, runId: r })),
-    );
+    let freed: number;
+    try {
+      freed = await deleteRuns(targets.map(({ scenarioId: s, runId: r }) => ({ scenarioId: s, runId: r })));
+    } catch (e) {
+      // Some of its files may be gone
+      reload();
+      throw e;
+    }
     toast({
       tone: 'success',
       text: `Deleted run ${runId}.`,

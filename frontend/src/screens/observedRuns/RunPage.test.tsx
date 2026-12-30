@@ -196,6 +196,16 @@ describe('RunPage', { timeout: 60_000 }, () => {
     expect(await screen.findByRole('log', { name: 'Model calls of defender' })).toBeTruthy();
   });
 
+  it('reads the run again when its delete fails, since some of its files may be gone', async () => {
+    const loadRun = vi.fn(sampleRunCalls().loadRun);
+    renderRun(swat, { loadRun, deleteRuns: () => Promise.reject(new Error('permission denied')) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete 1 run' }));
+    expect(await dialog.findByText('permission denied')).toBeTruthy();
+    expect(loadRun).toHaveBeenCalledTimes(2);
+  });
+
   it('deletes the run and goes back to the list', async () => {
     const deleteRuns = vi.fn(() => Promise.resolve(0));
     renderRun(swat, { deleteRuns });

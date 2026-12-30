@@ -91,15 +91,25 @@ describe('ObservedRunsPage', { timeout: 60_000 }, () => {
     });
   });
 
-  it('keeps the dialog open with the reason when a delete fails', async () => {
-    renderPage({ deleteRuns: () => Promise.reject(new Error('Run 20261213T101455Z is in progress.')) });
+  it('keeps the dialog open with the reason when a delete fails, and reads again what is left', async () => {
+    let left = SAMPLE_RUNS;
+    renderPage({
+      load: () => Promise.resolve(left),
+      deleteRuns: () => {
+        left = SAMPLE_RUNS.slice(0, -1);
+        return Promise.reject(new Error('permission denied'));
+      },
+    });
     await screen.findByRole('table');
     const menu = await openMenu(`run ${dam.runId}`);
     await userEvent.click(menu.getByRole('menuitem', { name: /Delete run/, hidden: true }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete 1 run' }));
-    expect(await within(dialog).findByText('Nothing was deleted.')).toBeTruthy();
-    expect(rows()).toHaveLength(SAMPLE_RUNS.length);
+    expect(await within(dialog).findByText('The deletion did not finish.')).toBeTruthy();
+    expect(within(dialog).getByText('permission denied')).toBeTruthy();
+    await waitFor(() => {
+      expect(rows()).toHaveLength(SAMPLE_RUNS.length - 1);
+    });
   });
 
   it('cleans up by age, sending exactly the previewed runs', async () => {

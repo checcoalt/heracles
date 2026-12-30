@@ -151,7 +151,7 @@ export function ObservedRunsPage({
   const names = useMemo(() => new Map(scenarios.map((s) => [s.id, s.name])), [scenarios]);
   const nameOf = useCallback((id: string) => names.get(id) ?? id, [names]);
 
-  /** Deletes the runs in one request; their rows show "Deleting" until it answers. */
+  /** Deletes the runs in one request; their rows show "Deleting" until it answers. A failure is the caller's to show. */
   const remove = async (targets: readonly ObservedRun[]) => {
     const keys = targets.map(runKey);
     setBusy((b) => new Set([...b, ...keys]));
@@ -167,6 +167,10 @@ export function ObservedRunsPage({
         text: `Deleted ${count(targets.length, 'run')}.`,
         detail: `${formatBytes(freed)} freed.`,
       });
+    } catch (e) {
+      // Some of the runs may be gone
+      reload();
+      throw e;
     } finally {
       setBusy((b) => new Set([...b].filter((k) => !keys.includes(k))));
     }
