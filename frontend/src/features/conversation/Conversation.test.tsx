@@ -5,7 +5,14 @@ import { Conversation, type ConversationProps } from './Conversation';
 import { manyCalls, sampleReader } from './sampleConversation';
 
 const show = (props: Partial<ConversationProps> = {}) => {
-  const all = { actor: 'defender', live: false, visible: true, read: sampleReader('defender'), ...props };
+  const all = {
+    run: 'r1',
+    actor: 'defender',
+    live: false,
+    visible: true,
+    read: sampleReader('defender'),
+    ...props,
+  };
   const view = render(<Conversation {...all} />);
   return (more: Partial<ConversationProps>) => {
     view.rerender(<Conversation {...all} {...more} />);
@@ -186,6 +193,37 @@ describe('Conversation', () => {
     change({ read, live: false, visible: true, pollMs: 100 });
     await passes(500);
     expect(rounds()).toBe(4);
+  });
+
+  it('shows another actor also when the first read of the one before ends late', async () => {
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const read: ConversationProps['read'] = async (path, offset) => {
+      if (path.includes('attacker')) await released;
+      return sampleReader('defender', manyCalls(2))(path.replace('attacker', 'defender'), offset);
+    };
+    const change = show({ actor: 'attacker', read });
+    change({ actor: 'defender', read });
+    expect(await calls()).toHaveLength(2);
+    await act(async () => {
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(await calls()).toHaveLength(2);
+  });
+
+  it('starts another run from its end, wherever the reader was in the one before', async () => {
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const change = show();
+    const log = await screen.findByRole('log');
+    log.scrollTop = 300;
+    fireEvent.scroll(log);
+    change({ run: 'r2', read: sampleReader('defender', manyCalls(2)) });
+    await waitFor(async () => {
+      expect(await calls()).toHaveLength(2);
+    });
+    expect(screen.getByRole('log').scrollTop).toBe(1000);
   });
 
   it('waits for a read slower than the poll instead of asking again and again', async () => {

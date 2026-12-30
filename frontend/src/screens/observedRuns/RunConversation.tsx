@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Conversation } from '../../features/conversation/Conversation';
 import type { ReadRunFile } from '../../features/conversation/reader';
 import { ActorChoice } from './ActorChoice';
+import { runKey } from './runs';
 import type { ObservedRun } from './types';
 
 export interface RunConversationProps {
@@ -25,7 +26,7 @@ export function RunConversation({ run, read, visible }: RunConversationProps) {
           alone={`Conversation of ${actor}`}
         />
       </div>
-      <Conversation actor={actor} read={read} live={run.inProgress} visible={visible} />
+      <Conversation run={runKey(run)} actor={actor} read={read} live={run.inProgress} visible={visible} />
     </div>
   );
 }

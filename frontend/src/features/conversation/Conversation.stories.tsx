@@ -5,7 +5,7 @@ import { manyCalls, sampleReader } from './sampleConversation';
 const meta = {
   title: 'Features/Conversation',
   component: Conversation,
-  args: { actor: 'defender', live: false, visible: true, read: sampleReader('defender') },
+  args: { run: 'run-1', actor: 'defender', live: false, visible: true, read: sampleReader('defender') },
 } satisfies Meta<typeof Conversation>;
 
 export default meta;

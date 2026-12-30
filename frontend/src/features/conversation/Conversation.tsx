@@ -22,6 +22,8 @@ import { useConversation, type ConversationOptions } from './useConversation';
 import './Conversation.css';
 
 export interface ConversationProps extends ConversationOptions {
+  /** What names the run among all of them: another run, or another actor, starts anew. */
+  run: string;
   /** What the bar offers beside the count, such as the link to the run. */
   action?: ReactNode;
 }
@@ -266,7 +268,12 @@ function toolNames(exchanges: readonly Exchange[]): Map<string, string> {
  * failed. It opens on the last calls, follows the end while the run goes on, and reads what is new
  * every few seconds while it is on screen.
  */
-export function Conversation({ action, ...options }: ConversationProps) {
+export function Conversation({ run, ...props }: ConversationProps) {
+  return <ActorConversation key={`${run}/${props.actor}`} {...props} />;
+}
+
+/** The conversation of one actor in one run, for as long as it is shown. */
+function ActorConversation({ action, ...options }: Omit<ConversationProps, 'run'>) {
   const { actor, live } = options;
   const { conversation, failure, busy, onEarlier, onRetry } = useConversation(options);
   const scroller = useRef<HTMLDivElement>(null);
