@@ -73,6 +73,9 @@ export function useVcs(
       loading: resource.status === 'loading',
       ...(resource.status === 'failed' && { error: resource.failure }),
       onRetry: reload,
+      ...(resource.stale && {
+        stale: { ...resource.stale, refreshing: resource.refreshing, onRetry: reload },
+      }),
       onSwitchBranch: (name) => writeSaved((v) => calls.switchBranch(v, name)),
       onCreateBranch: (name) =>
         write(async (v) => {

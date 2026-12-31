@@ -215,6 +215,7 @@ export function ScenarioEditorScreen({
     [readRunFile, scenario.id, runId],
   );
   const conversation = {
+    run: `${scenario.id}/${runId ?? ''}`,
     read: readRun,
     live: isDeployed(run.phase),
     action: (

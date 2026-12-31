@@ -210,6 +210,47 @@ describe('VersionControlPanel steps', () => {
     expect(within(dialog).getByText('The pull request may have reached GitHub.')).toBeTruthy();
   });
 
+  it('reads the pull request again after a failure, and keeps what was typed', async () => {
+    const first = await SAMPLE_PULL_REQUESTS.preview();
+    const confirm = { ...first.confirm, headSha: 'bbbb' };
+    const preview = vi
+      .fn()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValue({ ...first, confirm });
+    const create = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('The branch moved.'))
+      .mockResolvedValue({ number: 7, url: 'https://github.com/o/r/pull/7', reused: false });
+    renderPanel(UP_TO_DATE, { pullRequests: { preview, create } });
+    await userEvent.click(screen.getByRole('button', { name: 'Open a pull request' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Open a pull request' }));
+    await userEvent.type(await dialog.findByRole('textbox', { name: 'Title' }), ', again');
+    await userEvent.click(dialog.getByRole('button', { name: 'Open pull request' }));
+    expect(await dialog.findByText('The branch moved.')).toBeTruthy();
+    await userEvent.click(dialog.getByRole('button', { name: 'Open pull request' }));
+    expect(create).toHaveBeenLastCalledWith(
+      confirm,
+      expect.objectContaining({ title: 'Tune the inlet valve model, again' }),
+    );
+  });
+
+  it('says that the pull request shown is old when it could not be read again', async () => {
+    const preview = vi
+      .fn(SAMPLE_PULL_REQUESTS.preview)
+      .mockImplementationOnce(SAMPLE_PULL_REQUESTS.preview)
+      .mockRejectedValue(new Error('GitHub is not reachable.'));
+    renderPanel(UP_TO_DATE, {
+      pullRequests: { preview, create: () => Promise.reject(new Error('Refused.')) },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Open a pull request' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Open a pull request' }));
+    await dialog.findByRole('textbox', { name: 'Title' });
+    await userEvent.click(dialog.getByRole('button', { name: 'Open pull request' }));
+    expect(
+      await dialog.findByText(/Showing the pull request as of .* GitHub is not reachable\./),
+    ).toBeTruthy();
+  });
+
   it('offers a pull request once the work branch is published, and opens it as previewed', async () => {
     const create = vi.fn(() =>
       Promise.resolve({ number: 7, url: 'https://github.com/o/r/pull/7', reused: false }),
@@ -351,26 +392,65 @@ describe('VersionControlPanel branches', () => {
     expect(within(menu).getByText('2 commits only here')).toBeTruthy();
     await userEvent.click(within(menu).getByRole('menuitem', { name: /^main/, hidden: true }));
     expect(onSwitchBranch).not.toHaveBeenCalled();
-    expect(screen.getByText(/switching needs the 4 changes committed first/).getAttribute('role')).toBe(
-      'alert',
+    const refusal = screen.getByText(/main is not shown/);
+    expect(refusal.getAttribute('role')).toBe('alert');
+    expect(refusal.textContent).toBe(
+      'main is not shown: switching needs the changes committed first. Commit them in Next steps, then switch.',
     );
   });
 
-  it('takes the refusal to switch away once everything is committed', async () => {
-    const other = (props: Partial<VersionControlPanelProps>) => (
+  /** The panel with a switch to main refused, and how to show it a later status. */
+  const refuseMain = async () => {
+    const panel = (status: VcsStatus) => (
       <ToastProvider>
-        <VersionControlPanel {...panelProps(AHEAD_WITH_CHANGES)} {...props} />
+        <VersionControlPanel {...panelProps(status)} />
       </ToastProvider>
     );
-    const { rerender } = render(other({}));
-    const menu = await openBranchMenu('tune-valve');
-    await userEvent.click(within(menu).getByRole('menuitem', { name: /^main/, hidden: true }));
+    const { rerender } = render(panel(AHEAD_WITH_CHANGES));
+    const choose = async () => {
+      const menu = await openBranchMenu('tune-valve');
+      await userEvent.click(within(menu).getByRole('menuitem', { name: /^main/, hidden: true }));
+    };
+    await choose();
+    return {
+      choose,
+      show: (status: VcsStatus) => {
+        rerender(panel(status));
+      },
+    };
+  };
+
+  it.each([
+    ['everything is committed', { ...AHEAD_WITH_CHANGES, changes: [] }],
+    ['the branch is shown, with changes', { ...AHEAD_WITH_CHANGES, branch: 'main' }],
+    [
+      'the branch is gone',
+      { ...AHEAD_WITH_CHANGES, branches: AHEAD_WITH_CHANGES.branches.filter((b) => b.name !== 'main') },
+    ],
+  ])('takes the refusal to switch away once %s', async (_, status) => {
+    const { show } = await refuseMain();
     expect(screen.getByText(/main is not shown/)).toBeTruthy();
-    rerender(other({ status: { ...AHEAD_WITH_CHANGES, changes: [] } }));
+    show(status);
     expect(screen.queryByText(/main is not shown/)).toBeNull();
-    // New changes do not bring it back.
-    rerender(other({}));
+    // The state from before does not bring it back.
+    show(AHEAD_WITH_CHANGES);
     expect(screen.queryByText(/main is not shown/)).toBeNull();
+  });
+
+  it('keeps the refusal, with nothing new to announce, when only the number of changes moves', async () => {
+    const { show } = await refuseMain();
+    const alert = screen.getByText(/main is not shown/);
+    const told = alert.textContent;
+    show({ ...AHEAD_WITH_CHANGES, changes: AHEAD_WITH_CHANGES.changes.slice(0, 2) });
+    expect(screen.getByText(/main is not shown/)).toBe(alert);
+    expect(alert.textContent).toBe(told);
+  });
+
+  it('announces the refusal again, as a new alert, when the same switch is refused again', async () => {
+    const { choose } = await refuseMain();
+    const first = screen.getByText(/main is not shown/);
+    await choose();
+    expect(screen.getByText(/main is not shown/)).not.toBe(first);
   });
 
   it('switches when everything is committed', async () => {
@@ -546,7 +626,46 @@ describe('VersionControlPanel push', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: /Include secrets/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Review and commit' }));
     expect(onPrepareCommit).toHaveBeenCalledWith(true);
-    expect(within(screen.getByRole('dialog')).getByText('This commit holds secrets in clear')).toBeTruthy();
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('This commit holds secrets in clear')).toBeTruthy();
+    // The choice holds for the commit it was made for, not for the next
+    await userEvent.click(dialog.getByRole('button', { name: 'Commit 4 changes' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /Include secrets/ }).checked).toBe(false);
+  });
+});
+
+describe('VersionControlPanel refresh', () => {
+  it.each([
+    ['linked', AHEAD_WITH_CHANGES],
+    ['not linked', NOT_LINKED],
+    ['damaged', STORAGE_DAMAGED],
+  ])('says that the state shown is old when a read failed, %s', async (_, status) => {
+    const onRetry = vi.fn();
+    renderPanel(status, { stale: { reason: 'The disk is gone.', asOf: new Date(), onRetry } });
+    expect(screen.getByText(/Showing the state as of .* The disk is gone\./)).toBeTruthy();
+    // The notice comes first: a damaged storage has a Retry of its own under it
+    const [retry] = screen.getAllByRole('button', { name: 'Retry' });
+    if (!retry) throw new Error('no Retry');
+    await userEvent.click(retry);
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+});
+
+describe('VersionControlPanel secrets', () => {
+  it('leaves the secrets out again once no change is left, also when no commit was told', async () => {
+    const at = (status: VcsStatus) => (
+      <ToastProvider>
+        <VersionControlPanel {...panelProps(status)} />
+      </ToastProvider>
+    );
+    const { rerender } = render(at(AHEAD_WITH_CHANGES));
+    await userEvent.click(screen.getByRole('checkbox', { name: /Include secrets/ }));
+    rerender(at({ ...AHEAD_WITH_CHANGES, changes: [] }));
+    rerender(at(AHEAD_WITH_CHANGES));
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /Include secrets/ }).checked).toBe(false);
   });
 });
 
@@ -587,6 +706,56 @@ describe('VersionControlPanel unlink', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Unlink from the repository' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
     expect(await screen.findByText('The sources changed.')).toBeTruthy();
+  });
+
+  it('checks again after a refusal, so the next try unlinks at the revision of now', async () => {
+    const onInspectUnlink = vi
+      .fn()
+      .mockResolvedValueOnce({ revision: 'r1', onlyHere: [] })
+      .mockResolvedValue({ revision: 'r2', onlyHere: ['main: 1 commit'] });
+    const onUnlink = vi.fn((revision: string) =>
+      revision === 'r2' ? Promise.resolve() : Promise.reject(new Error('The sources changed.')),
+    );
+    renderPanel(AHEAD_WITH_CHANGES, { onInspectUnlink, onUnlink });
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink from the repository' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
+    expect(await screen.findByText('The sources changed.')).toBeTruthy();
+    expect(await screen.findByText('main: 1 commit')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink' }));
+    expect(onUnlink.mock.calls).toEqual([['r1'], ['r2']]);
+    expect(await screen.findByText('Unlinked. The linked scenario is in the trash.')).toBeTruthy();
+  });
+
+  it('does not open again by itself once an unlink whose answer was lost took effect', async () => {
+    const panel = (status: VcsStatus) => (
+      <ToastProvider>
+        <VersionControlPanel
+          {...panelProps(status)}
+          onUnlink={() => Promise.reject(new Error('The connection was lost.'))}
+        />
+      </ToastProvider>
+    );
+    const { rerender } = render(panel(AHEAD_WITH_CHANGES));
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink from the repository' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
+    expect(await screen.findByText('The connection was lost.')).toBeTruthy();
+    rerender(panel(NOT_LINKED));
+    rerender(panel(AHEAD_WITH_CHANGES));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says that the check is old when it could not be made again', async () => {
+    const onInspectUnlink = vi
+      .fn()
+      .mockResolvedValueOnce({ revision: 'r1', onlyHere: [] })
+      .mockRejectedValue(new Error('The disk is gone.'));
+    renderPanel(AHEAD_WITH_CHANGES, {
+      onInspectUnlink,
+      onUnlink: () => Promise.reject(new Error('Refused.')),
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Unlink from the repository' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Unlink' }));
+    expect(await screen.findByText(/Showing the check as of .* The disk is gone\./)).toBeTruthy();
   });
 
   it('offers to unlink beside Retry when the Git storage is damaged', async () => {

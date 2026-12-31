@@ -116,7 +116,6 @@ export function TerminalDock({
     selected,
     initial.second?.[0],
   ]);
-  const [focusGroup, setFocusGroup] = useState<Group>(0);
   const [split, setSplit] = useState(initial.split ?? 50);
   const [views, setViews] = useState<Readonly<Record<string, Partial<LogViewState>>>>(initial.views ?? {});
   // Why each shell's connection closed, until it is reconnected or its tab closes.
@@ -137,10 +136,7 @@ export function TerminalDock({
   if (seenSelected !== selected) {
     setSeenSelected(selected);
     const g = selected === undefined ? undefined : groupOf(selected);
-    if (g !== undefined) {
-      setWanted((w) => (g === 0 ? [selected, w[1]] : [w[0], selected]));
-      setFocusGroup(g);
-    }
+    if (g !== undefined) setWanted((w) => (g === 0 ? [selected, w[1]] : [w[0], selected]));
   }
 
   const [left, right] = open ? [shown[0]?.id, shown[1]?.id] : [];
@@ -174,7 +170,6 @@ export function TerminalDock({
   };
   const select = (g: Group, id: string) => {
     want(g, id);
-    setFocusGroup(g);
     onSelect(id);
   };
   const close = (id: string) => {
@@ -305,7 +300,25 @@ export function TerminalDock({
   }
 
   const two = groups[1].length > 0;
-  const focused = shown[focusGroup] ?? shown[0];
+
+  /** The button that saves the log a group shows; none for the signals and a conversation. */
+  const download = (g: Group) => {
+    const t = shown[g];
+    if (!t || t.kind === 'signals' || t.kind === 'conversation') return undefined;
+    return (
+      <Button
+        label={t.kind === 'logs' && !onDownloadNodeLog ? 'Download the lines kept' : 'Download the full log'}
+        icon={DownloadIcon}
+        iconOnly
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          if (t.kind === 'logs' && t.node && onDownloadNodeLog) onDownloadNodeLog(t.node);
+          else onDownload(logFileName(t.label), fullText(t));
+        }}
+      />
+    );
+  };
 
   /** The tab menu of a group: move or close the tab it shows. */
   const tabEntries = (g: Group): MenuEntry[] => {
@@ -447,9 +460,6 @@ export function TerminalDock({
                 className="sc-term-group"
                 style={two ? { flexBasis: `${String(g === 0 ? split : 100 - split)}%` } : undefined}
                 onKeyDown={onGroupKey(g)}
-                onFocus={() => {
-                  if (focusGroup !== g) setFocusGroup(g);
-                }}
               >
                 <TabRow
                   label={two ? `Terminal tabs, ${g === 0 ? 'left' : 'right'} group` : 'Terminal tabs'}
@@ -475,30 +485,15 @@ export function TerminalDock({
                   })}
                   tabEntries={tabEntries(g)}
                   actions={
-                    (g === 1 || !two) && (
-                      <>
-                        {focused && focused.kind !== 'signals' && focused.kind !== 'conversation' && (
-                          <Button
-                            label={
-                              focused.kind === 'logs' && !onDownloadNodeLog
-                                ? 'Download the lines kept'
-                                : 'Download the full log'
-                            }
-                            icon={DownloadIcon}
-                            iconOnly
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              if (focused.kind === 'logs' && focused.node && onDownloadNodeLog)
-                                onDownloadNodeLog(focused.node);
-                              else onDownload(logFileName(focused.label), fullText(focused));
-                            }}
-                          />
-                        )}
-                        {sizeButtons}
-                        {toggle}
-                      </>
-                    )
+                    <>
+                      {download(g)}
+                      {(g === 1 || !two) && (
+                        <>
+                          {sizeButtons}
+                          {toggle}
+                        </>
+                      )}
+                    </>
                   }
                 />
                 {groups[g].map((t) => {

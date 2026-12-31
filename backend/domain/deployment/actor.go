@@ -35,8 +35,8 @@ type ActorConfig struct {
 // ActorCredentials mints and revokes actor identity tokens. The observer's
 // modelproxy.Registry satisfies it; tests supply a fake.
 type ActorCredentials interface {
-	// Issue mints a token for node of scenarioID bound to its ordered
-	// provider chain, replacing any token that node held before.
+	// Issue returns the token of node of scenarioID bound to its ordered
+	// provider chain: the one it holds, or a new one after Revoke.
 	Issue(scenarioID, node string, providers []schema.ModelProvider) (string, error)
 	// Revoke invalidates every token issued for scenarioID's nodes.
 	Revoke(scenarioID string)
@@ -55,9 +55,9 @@ func (m *Manager) actorEgress() *schema.Egress {
 	}
 }
 
-// actorEnv returns env with the model proxy's base URL and a freshly minted
-// identity token for node, replacing any authored value of those two
-// variables so an actor can never be pointed past the proxy.
+// actorEnv returns env with the model proxy's base URL and the identity token
+// of node, replacing any authored value of those two variables so an actor can
+// never be pointed past the proxy.
 func (m *Manager) actorEnv(node schema.Node, env []string) ([]string, error) {
 	if m.cfg.Actor == nil {
 		return nil, errors.New("an actor needs the model proxy")

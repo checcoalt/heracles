@@ -47,14 +47,7 @@ export const DeleteLongNames: Story = {
 /** Clean up by age, all scenarios, 7 days. */
 export const CleanUp: Story = {
   render: () => (
-    <CleanUpRunsDialog
-      open
-      onClose={() => undefined}
-      runs={SAMPLE_RUNS}
-      scenarios={SAMPLE_SCENARIOS}
-      nameOf={nameOf}
-      onConfirm={ok}
-    />
+    <CleanUpRunsDialog open onClose={() => undefined} runs={SAMPLE_RUNS} nameOf={nameOf} onConfirm={ok} />
   ),
 };
 
@@ -65,7 +58,6 @@ export const CleanUpNothing: Story = {
       open
       onClose={() => undefined}
       runs={SAMPLE_RUNS.slice(0, 1)}
-      scenarios={SAMPLE_SCENARIOS}
       nameOf={nameOf}
       onConfirm={ok}
     />
@@ -75,13 +67,6 @@ export const CleanUpNothing: Story = {
 /** The backend refuses the clean-up. */
 export const CleanUpFails: Story = {
   render: () => (
-    <CleanUpRunsDialog
-      open
-      onClose={() => undefined}
-      runs={SAMPLE_RUNS}
-      scenarios={SAMPLE_SCENARIOS}
-      nameOf={nameOf}
-      onConfirm={fail}
-    />
+    <CleanUpRunsDialog open onClose={() => undefined} runs={SAMPLE_RUNS} nameOf={nameOf} onConfirm={fail} />
   ),
 };

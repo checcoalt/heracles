@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { errorMessage } from '../../format/errorMessage';
 import { ConversationReader, type Conversation, type ReadRunFile } from './reader';
 
@@ -8,6 +8,7 @@ const POLL_MS = 3000;
 export interface ConversationOptions {
   /** The actor node whose calls are read. */
   actor: string;
+  /** Reads the files of the run. */
   read: ReadRunFile;
   /** The run is still written: what is new is read every few seconds. */
   live: boolean;
@@ -29,8 +30,8 @@ export interface ConversationState {
 
 /**
  * An actor's conversation, read from the files of its run while the conversation and the page are on
- * screen: at once, then every `pollMs` while the run goes on, and once more when it ends. Another
- * `read` or `actor` starts anew.
+ * screen: at once, then every `pollMs` while the run goes on, and once more when it ends. The `actor`
+ * and the `read` of the first render hold: another conversation needs a component of its own.
  */
 export function useConversation({
   actor,
@@ -39,30 +40,24 @@ export function useConversation({
   visible,
   pollMs = POLL_MS,
 }: ConversationOptions): ConversationState {
-  const reader = useMemo(() => new ConversationReader(read, actor), [read, actor]);
-  const [state, setState] = useState<{
-    of: ConversationReader;
-    conversation?: Conversation;
-    failure: string;
-  }>();
+  const [reader] = useState(() => new ConversationReader(read, actor));
+  const [conversation, setConversation] = useState<Conversation>();
+  const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
 
   /** Shows what a read gave, or why it failed. */
   const show = useCallback(
     (reading: Promise<Conversation>) =>
       reading.then(
-        (conversation) => {
-          setState({ of: reader, conversation, failure: '' });
+        (next) => {
+          setConversation(next);
+          setFailure('');
         },
         (e: unknown) => {
-          setState((s) => ({
-            of: reader,
-            ...(s?.of === reader && s.conversation && { conversation: s.conversation }),
-            failure: errorMessage(e),
-          }));
+          setFailure(errorMessage(e));
         },
       ),
-    [reader],
+    [],
   );
 
   useEffect(() => {
@@ -85,11 +80,9 @@ export function useConversation({
     };
   }, [reader, show, live, visible, pollMs]);
 
-  // What another reader gave is another conversation's
-  const mine = state?.of === reader ? state : undefined;
   return {
-    conversation: mine?.conversation,
-    failure: mine?.failure ?? '',
+    conversation,
+    failure,
     busy,
     onEarlier: () => {
       setBusy(true);

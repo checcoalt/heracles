@@ -345,7 +345,7 @@ func TestArbiterFrameAfterACutOne(t *testing.T) {
 // a collision is no longer recovered nor charged with it, and joins error-active.
 func TestArbiterLeavingClearsTheController(t *testing.T) {
 	a := busOf(3, 4, testRestart)
-	a.ctrl[0] = controller{online: true, busOff: true, tec: 300, reported: stateBusOff, restartAt: t0.Add(testRestart)}
+	a.ctrl[0] = controller{online: true, tec: 300, reported: stateBusOff, restartAt: t0.Add(testRestart)}
 	a.ctrl[1].tec = busOffLimit - errorPenalty
 	if err := a.enqueue(1, rawFrame(0x100, 1, 0xff), t0); err != nil {
 		t.Fatal(err)

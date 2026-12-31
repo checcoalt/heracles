@@ -275,6 +275,49 @@ describe('useEditorRun', () => {
     expect(result.current.run.phase).toBe('failed');
   });
 
+  it('has the Deploy tab failed when a stop leaves the run failed', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    calls.destroy = () => {
+      calls.held.phase = 'failed';
+      return Promise.reject(new ApiError('network in use', 'failed'));
+    };
+    const { result } = setup({}, calls);
+    act(() => {
+      result.current.actions.onDeploy();
+    });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('running');
+    });
+    act(() => {
+      result.current.actions.onStop();
+    });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('failed');
+    });
+    expect(result.current.tabs[0]).toMatchObject({ failed: true, busy: false });
+  });
+
+  it('has the Deploy tab failed when the run ends failed, not when an action on a node fails', async () => {
+    const calls = sampleRunCalls(0, NODES);
+    const { result } = setup({}, calls);
+    act(() => {
+      result.current.actions.onDeploy();
+    });
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('running');
+    });
+    calls.held.events.push({ time: '', level: 'error', message: 'stop node "hmi-1": no answer' });
+    await waitFor(() => {
+      expect(result.current.tabs[0]?.lines.at(-1)?.level).toBe('error');
+    });
+    expect(result.current.tabs[0]?.failed).toBeUndefined();
+    calls.held.phase = 'failed';
+    await waitFor(() => {
+      expect(result.current.run.phase).toBe('failed');
+    });
+    expect(result.current.tabs[0]?.failed).toBe(true);
+  });
+
   it('shows what happens to a running scenario after its deploy, each record once', async () => {
     const calls = sampleRunCalls(0, NODES);
     const { result } = setup({}, calls);
@@ -322,20 +365,21 @@ describe('useEditorRun', () => {
     const calls = sampleRunCalls(0, NODES);
     let reads = 0;
     calls.held.phase = 'running';
-    // Each update of the tab reads the level of every record it holds
+    // Each update of the tab reads the time of its first record
     calls.held.events = Array.from({ length: 1000 }, (_, i) => ({
-      time: '1',
-      get level() {
+      get time() {
         reads += 1;
-        return 'info' as const;
+        return '1';
       },
+      level: 'info',
       message: `line ${String(i)}`,
     }));
     const { result } = setup({ initial: { phase: 'running' } }, calls);
     await waitFor(() => {
       expect(result.current.tabs[0]?.lines).toHaveLength(1000);
     });
-    expect(reads).toBeLessThan(50_000);
+    expect(reads).toBeGreaterThan(0);
+    expect(reads).toBeLessThan(50);
   });
 
   it('reads the run as soon as its events end', async () => {

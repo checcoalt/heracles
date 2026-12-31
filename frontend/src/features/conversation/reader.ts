@@ -34,6 +34,35 @@ export interface Conversation {
   unreadable: number;
 }
 
+/** What is new in the index of an actor's calls. */
+export interface NewCalls {
+  calls: ModelExchange[];
+  /** Lines that are no records. */
+  unreadable: number;
+  /** The byte the next read starts from. */
+  end: number;
+}
+
+/**
+ * Reads the calls an actor's index holds from its byte `from` on, up to its last whole line: what
+ * follows is still being written.
+ */
+export async function readIndex(read: ReadRunFile, actor: string, from: number): Promise<NewCalls> {
+  const bytes = await read(indexPath(actor), from);
+  const whole = bytes.subarray(0, bytes.lastIndexOf(0x0a) + 1);
+  return { ...parseExchanges(new TextDecoder().decode(whole)), end: from + whole.length };
+}
+
+/** What a read gives; undefined when the run does not have the file. */
+async function ifFound<T>(reading: Promise<T>): Promise<T | undefined> {
+  try {
+    return await reading;
+  } catch (e) {
+    if (e instanceof ApiError && e.failure === 'not-found') return undefined;
+    throw e;
+  }
+}
+
 /** What a call said and was answered, which the next is compared with. */
 interface Said {
   turns: readonly Turn[];
@@ -71,7 +100,7 @@ export class ConversationReader {
   /** Reads the calls recorded since the last read. */
   update(): Promise<Conversation> {
     return this.afterReading(async () => {
-      await this.readIndex();
+      await this.readNewCalls();
       if (this.first === undefined) {
         const first = Math.max(0, this.calls.length - PAGE);
         this.last = await this.saidBefore(first);
@@ -119,18 +148,18 @@ export class ConversationReader {
   }
 
   /**
-   * Reads the whole lines the index has since the last read. An actor with no call has no index;
+   * Reads the calls the index has since the last read. An actor with no call has no index;
    * neither has a run that was deleted, whose record is then missing too and rejects.
    */
-  private async readIndex(): Promise<void> {
-    const bytes = await this.readFile(indexPath(this.actor), this.indexed);
-    if (!bytes) await this.read('run.json', 0);
-    const end = (bytes?.lastIndexOf(0x0a) ?? -1) + 1;
-    if (!bytes || end === 0) return;
-    const { calls, unreadable } = parseExchanges(new TextDecoder().decode(bytes.subarray(0, end)));
-    this.calls.push(...calls);
-    this.unreadable += unreadable;
-    this.indexed += end;
+  private async readNewCalls(): Promise<void> {
+    const added = await ifFound(readIndex(this.read, this.actor, this.indexed));
+    if (!added) {
+      await this.read('run.json', 0);
+      return;
+    }
+    this.calls.push(...added.calls);
+    this.unreadable += added.unreadable;
+    this.indexed = added.end;
   }
 
   /**
@@ -157,8 +186,8 @@ export class ConversationReader {
     const path = `model/${this.actor}/${call.id}`;
     const answered = call.status !== 0 || call.responseBytes > 0;
     const [sent, received] = await Promise.all([
-      this.readFile(`${path}.request`, 0),
-      answered ? this.readFile(`${path}.response`, 0) : undefined,
+      ifFound(this.read(`${path}.request`, 0)),
+      answered ? ifFound(this.read(`${path}.response`, 0)) : undefined,
     ]);
     const { content: sentTurns, ...request } = bodyOf('request', sent, call.requestBytes, readRequest);
     const reply: Body<Reply> = answered
@@ -176,16 +205,6 @@ export class ConversationReader {
       },
       said: sentTurns ? { turns: sentTurns.turns, reply: reply.content?.turns ?? [] } : before,
     };
-  }
-
-  /** A file of the run from `offset` on; undefined when the run does not have it. */
-  private async readFile(path: string, offset: number): Promise<Uint8Array | undefined> {
-    try {
-      return await this.read(path, offset);
-    } catch (e) {
-      if (e instanceof ApiError && e.failure === 'not-found') return undefined;
-      throw e;
-    }
   }
 }
 

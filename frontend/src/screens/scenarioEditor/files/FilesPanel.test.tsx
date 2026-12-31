@@ -100,6 +100,15 @@ describe('FilesPanel tree', () => {
     ).toHaveLength(1);
   });
 
+  it('keeps the files under a notice when they could not be listed again', async () => {
+    const onRetry = vi.fn();
+    renderPanel({ stale: { reason: 'The backend is down.', asOf: new Date(), onRetry } });
+    expect(screen.getByText(/Showing the files as of .* The backend is down\./)).toBeTruthy();
+    expect(screen.getByRole('tree', { name: 'Files in src/files' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
   it('shows users, size and the Git letter, which opens the change', async () => {
     const onShowChange = vi.fn();
     renderPanel({ initial: { open: ['files/plc'] }, onShowChange });

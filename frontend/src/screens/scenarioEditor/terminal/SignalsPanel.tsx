@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Banner, Button, EmptyState, FilterBar, RelativeTime, Table, type Column } from '../../../components';
+import { Banner, Button, EmptyState, FilterBar, Table, formatFull, type Column } from '../../../components';
 import type { LiveSignal } from '../../../api/run';
 import { useSampled, type Sample } from '../../../hooks/useSampled';
 import { ActivityIcon } from '../../../icons';
@@ -62,12 +62,7 @@ export function SignalsPanel({ read, active }: SignalsPanelProps) {
     <div className="sc-signals">
       {state === 'failed' && (
         <Banner tone="warning" live title="The signals cannot be read.">
-          {readAt && (
-            <>
-              These are the values of <RelativeTime value={readAt} />.
-            </>
-          )}{' '}
-          They are read again every few seconds.
+          {`${readAt ? `These are the values of ${formatFull(readAt)}. ` : ''}They are read again every few seconds.`}
         </Banner>
       )}
       <FilterBar

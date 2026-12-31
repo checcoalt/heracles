@@ -87,12 +87,12 @@ func TestControllerCounters(t *testing.T) {
 
 	c.tec = 247
 	c.transmitError()
-	if c.busOff || c.state() != statePassive {
-		t.Fatalf("tec 255: busOff = %v, state %d, want error-passive", c.busOff, c.state())
+	if c.busOff() || c.state() != statePassive {
+		t.Fatalf("tec 255: busOff = %v, state %d, want error-passive", c.busOff(), c.state())
 	}
 	c.transmitError()
-	if !c.busOff || c.state() != stateBusOff || c.errorActive() {
-		t.Fatalf("tec %d: busOff = %v, want bus-off", c.tec, c.busOff)
+	if !c.busOff() || c.state() != stateBusOff || c.errorActive() {
+		t.Fatalf("tec %d: busOff = %v, want bus-off", c.tec, c.busOff())
 	}
 }
 
@@ -111,7 +111,7 @@ func TestControllerErrorFrames(t *testing.T) {
 		{"transmit warning", controller{tec: 100}, unix.CAN_ERR_CRTL, unix.CAN_ERR_CRTL_TX_WARNING},
 		{"receive passive", controller{tec: 100, rec: 130}, unix.CAN_ERR_CRTL, unix.CAN_ERR_CRTL_RX_PASSIVE},
 		{"both passive", controller{tec: 128, rec: 128}, unix.CAN_ERR_CRTL, unix.CAN_ERR_CRTL_TX_PASSIVE | unix.CAN_ERR_CRTL_RX_PASSIVE},
-		{"bus-off", controller{tec: 300, busOff: true}, unix.CAN_ERR_BUSOFF, 0},
+		{"bus-off", controller{tec: 300}, unix.CAN_ERR_BUSOFF, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -132,11 +132,11 @@ func TestControllerErrorFrames(t *testing.T) {
 	if f := c.restartFrame(); errID(f) != unix.CAN_ERR_RESTARTED|unix.CAN_ERR_CNT {
 		t.Fatalf("restart frame class = %#x", errID(f))
 	}
-	f := c.busErrorFrame(unix.CAN_ERR_PROT_TX, unix.CAN_ERR_PROT_LOC_ACK, true)
+	f := c.busErrorFrame(unix.CAN_ERR_PROT_TX, unix.CAN_ERR_PROT_LOC_ACK)
 	if errID(f) != unix.CAN_ERR_PROT|unix.CAN_ERR_BUSERROR|unix.CAN_ERR_ACK|unix.CAN_ERR_CNT || f[8+2] != unix.CAN_ERR_PROT_TX || f[8+3] != unix.CAN_ERR_PROT_LOC_ACK {
 		t.Fatalf("ACK bus error = %#x data %x", errID(f), f[8:])
 	}
-	if f := c.busErrorFrame(unix.CAN_ERR_PROT_BIT1, unix.CAN_ERR_PROT_LOC_DATA, false); errID(f)&unix.CAN_ERR_ACK != 0 {
+	if f := c.busErrorFrame(unix.CAN_ERR_PROT_BIT1, unix.CAN_ERR_PROT_LOC_DATA); errID(f)&unix.CAN_ERR_ACK != 0 {
 		t.Fatalf("bit error carries CAN_ERR_ACK: %#x", errID(f))
 	}
 }
@@ -233,7 +233,7 @@ func TestArbiterChoShinBusOff(t *testing.T) {
 
 	var victimTEC []int
 	rounds := 0
-	for !a.ctrl[1].busOff {
+	for !a.ctrl[1].busOff() {
 		rounds++
 		events = append(events, attack(t0.Add(time.Duration(rounds)*period))...)
 		victimTEC = append(victimTEC, a.ctrl[1].tec)
@@ -298,7 +298,7 @@ func TestArbiterAckError(t *testing.T) {
 	if got := busErrors(append(first, events...), 0); len(got) < 20 || got[15] != 128 || got[len(got)-1] != 128 {
 		t.Fatalf("ACK error trajectory = %v, want 8 up to 128, then 128", got)
 	}
-	if a.ctrl[0].busOff || len(a.queues[0]) != 1 {
+	if a.ctrl[0].busOff() || len(a.queues[0]) != 1 {
 		t.Fatal("a lone member went bus-off or lost its frame")
 	}
 	if got := stateChanges(events, 0); !slices.Equal(got, []uint32{unix.CAN_ERR_CRTL_TX_WARNING, unix.CAN_ERR_CRTL_TX_PASSIVE}) {
@@ -355,7 +355,7 @@ func TestArbiterSuspendedSlotIsAnEvent(t *testing.T) {
 // busOff puts member 0's controller into bus-off as finish would at at.
 func busOff(a *arbiter, at time.Time) {
 	c := &a.ctrl[0]
-	c.tec, c.busOff, c.reported = 256, true, stateBusOff
+	c.tec, c.reported = busOffLimit, stateBusOff
 	c.restartAt = at.Add(a.restart)
 	c.countedUntil = c.restartAt
 }
@@ -428,7 +428,7 @@ func TestArbiterRecoveryAtAttemptEnd(t *testing.T) {
 	a.ctrl[0].countedUntil = t0
 	mustEnqueue(t, a, 1, 0x7, t0)
 	got := a.step(t0.Add(time.Second))
-	if len(got) != 2 || !isErrorFrame(got[1].frame) || a.ctrl[0].busOff {
+	if len(got) != 2 || !isErrorFrame(got[1].frame) || a.ctrl[0].busOff() {
 		t.Fatalf("events = %+v, want the frame then the recovery", got)
 	}
 }

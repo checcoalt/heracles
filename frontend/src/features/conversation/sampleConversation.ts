@@ -76,7 +76,7 @@ const CALLS: readonly SampleCall[] = [
     answer:
       'data: {"model":"defender-large","choices":[{"index":0,"delta":{"content":"The shift was"}}]}\n\n',
     provider: 'local-vllm',
-    error: 'relay aborted: the actor closed the connection',
+    error: 'unexpected EOF',
     seconds: 2,
   },
   {

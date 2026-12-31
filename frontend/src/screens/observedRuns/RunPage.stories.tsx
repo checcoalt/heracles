@@ -48,7 +48,7 @@ export const Files: Story = at(sample('swat-stage-1', 2), 'files');
 /** What an actor and its models said. */
 export const Conversation: Story = at(sample('swat-stage-1', 1), 'conversation');
 
-/** The model calls of its actors: a failover after 529, a timeout, a line cut short. */
+/** The model calls of its actors: a failover after 529, a timeout, an answer cut short. */
 export const ModelCalls: Story = at(sample('swat-stage-1', 1), 'model');
 
 /** Still recording: the run and its files refresh, Delete explains why it cannot run. */

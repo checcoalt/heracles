@@ -8,13 +8,14 @@ import * as Stories from './Conversation.stories';
 What an AI actor and its models said during a run, from the calls the observer's model proxy recorded.
 The scenario editor shows it in a tab of the terminal dock, the page of a run in its Conversation tab.
 
-In code: `<Conversation actor="red" read={read} live visible />`, where `read(path, offset)` gives a file
-of the run from a byte on.
+In code: `<Conversation run={runId} actor="red" read={read} live visible />`, where `read(path, offset)` gives
+a file of the run from a byte on. Another `run` or `actor` starts anew, from the last calls.
 
 ## What it shows
 
 - **A call** at a time, in the order they ended: the time, the provider, the model, how long it took and,
-  when the provider counted them, the tokens. A status that is no success is a Tag.
+  when the provider counted them, the tokens. A status that is no success, or whose answer was
+  cut short, is a Tag.
 - **Who speaks:** System, User, Assistant and the result of a tool, each with an icon and its name. A tool
   call shows the tool and its arguments.
 - **Only what is new:** an actor sends the whole conversation with every call, so a call shows what it
@@ -48,5 +49,6 @@ they show and carry `aria-expanded`.
 ## Files
 
 - `messages.ts` reads the bodies: chat completions and completions, whole or streamed.
-- `reader.ts` reads the files of the run and keeps what was read; `useConversation.ts` drives it.
-- `exchanges.ts` reads the index, which the run's Model calls table shows too.
+- `reader.ts` reads the files of the run and keeps what was read; `useConversation.ts` drives it. The
+  run's Model calls table reads the index through it too, so both show the same calls.
+- `exchanges.ts` parses the lines of the index.

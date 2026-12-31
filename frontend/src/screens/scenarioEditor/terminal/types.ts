@@ -30,6 +30,8 @@ export interface TerminalNode {
 
 /** How the dock reads the conversations of the scenario's actors. */
 export interface ConversationSource {
+  /** What names the run among all of them. */
+  run: string;
   /** Reads a file of the run that is recorded, or was last. */
   read: ReadRunFile;
   /** The run is still written. */

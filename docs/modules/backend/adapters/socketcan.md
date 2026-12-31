@@ -49,7 +49,7 @@ classDiagram
         -online bool
         -tec int
         -rec int
-        -busOff bool
+        -busOff() bool
         -state() errState
         -stateFrame() Frame
     }

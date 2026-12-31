@@ -49,7 +49,7 @@ import { CHANGE_KIND, branchNameProblem, branchWhere } from './vcsText';
 import './VersionControlPanel.css';
 import { count } from '../../../format/plural';
 import { useSlow } from '../../../hooks/useSlow';
-import { LoadFailedNotice } from '../../../features/loading/LoadFailed';
+import { LoadFailedNotice, StaleNotice, type StaleNoticeProps } from '../../../features/loading/LoadFailed';
 
 export interface VersionControlPanelProps {
   /** The scenario's version control state (GetStatus); absent while loading. */
@@ -58,6 +58,8 @@ export interface VersionControlPanelProps {
   /** Why the state could not be read; Retry calls `onRetry`. */
   error?: string;
   onRetry?: () => void;
+  /** Why a later read failed, and when the state shown was read. */
+  stale?: Omit<StaleNoticeProps, 'what'>;
   /** Every action below rejects with the reason it failed, which the panel shows. */
   onSwitchBranch: (name: string) => Promise<void> | void;
   /** Creates a branch from the current one and switches to it (CreateBranch). */
@@ -105,6 +107,7 @@ export function VersionControlPanel({
   loading = false,
   error,
   onRetry,
+  stale,
   onSwitchBranch,
   onCreateBranch,
   onFetch,
@@ -127,9 +130,9 @@ export function VersionControlPanel({
   const [message, setMessage] = useState(initial.message ?? '');
   // Why the check of GitHub made from here failed.
   const [checkFailure, setCheckFailure] = useState<string>();
-  // The branch a switch was refused to, until the changes that stopped it are committed.
-  const [refusedSwitch, setRefusedSwitch] = useState<string>();
-  if (refusedSwitch !== undefined && status?.changes.length === 0) setRefusedSwitch(undefined);
+  // The branch a switch was refused to, until it is shown or gone, or the changes that stopped it
+  // are committed; `times` tells a new refusal from the one already announced.
+  const [refusedSwitch, setRefusedSwitch] = useState<{ branch: string; times: number }>();
   const [newBranch, setNewBranch] = useState(false);
   const [branchName, setBranchName] = useState('');
   const [branchError, setBranchError] = useState<string>();
@@ -140,8 +143,21 @@ export function VersionControlPanel({
   const [unlinking, setUnlinking] = useState(false);
   const [proposing, setProposing] = useState(false);
   const [preparing, setPreparing] = useState(false);
-  // Off by default: a commit records each secret as the placeholder unless asked.
+  // Off for each commit: it records each secret as the placeholder unless asked.
   const [withSecrets, setWithSecrets] = useState(false);
+  // With no change left, what was chosen for those there were is over
+  const nothingToCommit = status?.changes.length === 0;
+  if (nothingToCommit && withSecrets) setWithSecrets(false);
+  if (
+    refusedSwitch &&
+    status &&
+    (nothingToCommit ||
+      refusedSwitch.branch === status.branch ||
+      !status.branches.some((b) => b.name === refusedSwitch.branch))
+  )
+    setRefusedSwitch(undefined);
+  // An unlink that worked, also when its answer was lost, leaves nothing to confirm
+  if (unlinking && status && !status.linked && !status.damaged) setUnlinking(false);
 
   /** Runs an action; a failure is told in a toast that starts with `failed`. */
   const attempt = async (action: () => Promise<void> | void, failed: string): Promise<boolean> => {
@@ -176,6 +192,8 @@ export function VersionControlPanel({
         )}
       </div>
     );
+
+  const old = stale && <StaleNotice what="the state" {...stale} />;
 
   const signIn = (then?: () => void) => {
     github?.signIn(then);
@@ -226,6 +244,7 @@ export function VersionControlPanel({
   if (status.damaged)
     return (
       <div className="sc-vcs">
+        {old}
         <LoadFailedNotice what="version control" reason={status.damaged} onRetry={onRetry} />
         <p>If Retry does not help, unlink the scenario, then link it again.</p>
         {unlink}
@@ -235,6 +254,7 @@ export function VersionControlPanel({
   if (!status.linked)
     return (
       <div className="sc-vcs">
+        {old}
         {linkDialog}
         <EmptyState
           icon={RepositoryIcon}
@@ -276,7 +296,7 @@ export function VersionControlPanel({
   const older = (remote?.ahead ?? 0) - unpushed.length;
   const switchTo = (name: string) => {
     if (pending > 0) {
-      setRefusedSwitch(name);
+      setRefusedSwitch((last) => ({ branch: name, times: (last?.times ?? 0) + 1 }));
       return;
     }
     void attempt(() => onSwitchBranch(name), `Could not switch to ${name}.`);
@@ -596,16 +616,19 @@ export function VersionControlPanel({
 
   return (
     <div className="sc-vcs">
+      {old}
       {/* Where the scenario stands: branch, repository, sync */}
       <div className="sc-vcs__where">
         <div className="sc-vcs__branch">
           <Menu label={status.branch} icon={BranchIcon} size="sm" entries={branchEntries} />
           {!onBase && <span className="sc-vcs__from">from {status.base}</span>}
         </div>
-        {refusedSwitch !== undefined && (
-          <p className="sc-vcs__refusal" role="alert">
+        {/* An alert is read whole when its text changes: no number of changes in it, and a new one
+            for each refusal */}
+        {refusedSwitch && (
+          <p key={refusedSwitch.times} className="sc-vcs__refusal" role="alert">
             <WarningIcon className="hs-icon" aria-hidden />
-            {`${refusedSwitch} is not shown: switching needs the ${count(pending, 'change')} committed first. Commit them below, then switch.`}
+            {`${refusedSwitch.branch} is not shown: switching needs the changes committed first. Commit them in Next steps, then switch.`}
           </p>
         )}
         {remote && (
@@ -726,6 +749,7 @@ export function VersionControlPanel({
               text: `Committed ${count(review.changes.length, 'change')} to ${review.branch}`,
             });
             setMessage('');
+            setWithSecrets(false);
             setReview(undefined);
           }}
         />

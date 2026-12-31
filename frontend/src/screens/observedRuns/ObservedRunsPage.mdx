@@ -16,14 +16,15 @@ machine, and freeing space.
 - UsageBar: space by scenario; a legend entry filters the table to that scenario.
 - FilterBar: search (scenario, run id, commit) with Scenario, Outcome and Started filters.
 - Table, newest first: Started (a link to the run page, the run id under it), Scenario (a link to
-  the editor), Outcome (a Tag plus flags: node exits, pauses, notes, actors), Duration, Source,
+  the editor), Outcome (a Tag plus flags: node exits, pauses, notes), Duration, Source,
   Size. Selecting rows offers Delete.
 - The row menu: Open run, Download run (tar.gz), Copy run id, Open the scenario, Delete run.
 
 ## The run page
 
 - Route `/observed-runs/:scenario/:run`, with a Breadcrumb back to the list; the tab is in `?tab=`.
-- PageHeader with Delete, Copy run id and Download run; the outcome Tags under it.
+- PageHeader, which names the actors, with Delete, Copy run id and Download run; the outcome Tags
+  under it.
 - Overview: banners for recording and cut short; Facts; the Timeline; the notes (what was not
   collected, and faults that took a node off a medium); the SDK snippet and the run's folder on the
   backend machine.
@@ -31,7 +32,8 @@ machine, and freeing space.
 - Conversation, only for a run with actor nodes: what an actor and its models said, call by call
   (Features/Conversation), read from the run's files while the tab is open.
 - Model calls, only for a run with actor nodes: a SegmentedControl per actor over a Table of its
-  calls (time, provider, status, duration, bytes). The bodies download.
+  calls (time, provider, status, duration, bytes). A call whose record holds an
+  error failed, whatever its status. The bodies download.
 - A run of another format, or whose record cannot be read, opens on Files, with a banner that
   says why and no Overview.
 
@@ -40,8 +42,10 @@ machine, and freeing space.
 - A run still recording is never deleted: its Delete carries the reason, and a selection with one
   deletes the others and names it in the dialog.
 - Clean up previews the runs older than an age (1, 7, 30 days or a typed amount) in all scenarios
-  or one, as the amount is typed, and deletes exactly those runs, so the result matches the preview.
-- A failed delete keeps the dialog open with the reason; nothing is deleted.
+  or one of those with runs, as the amount is typed, and deletes exactly those runs, so the result
+  matches the preview.
+- A failed delete keeps the dialog open with the reason, and the list, or the run, is read again:
+  some of the runs or files may be gone. Deleting again takes the others.
 - While a run records, the list and the run page, files included, refresh every 5 seconds when the
   page is seen; an actor's calls are read again when their index grew.
 - A download is the browser's own, from the backend's address: a toast says that it started, the

@@ -22,7 +22,7 @@ import { RunConversation } from './RunConversation';
 import { RunFiles } from './RunFiles';
 import { RunModelCalls } from './RunModelCalls';
 import { RunOverview } from './RunOverview';
-import { archiveName, startedText } from './runs';
+import { actorsOf, archiveName, startedText } from './runs';
 import { KNOWN_FORMAT, type ObservedRun, type RunRef, type RunWithFiles, type ScenarioRef } from './types';
 import './ObservedRunsPage.css';
 import { useCopy } from '../../hooks/useCopy';
@@ -85,9 +85,14 @@ export function RunPage(props: RunPageProps) {
   const readOn = useCallback((path: string, offset: number) => readFrom(ref, path, offset), [readFrom, ref]);
 
   const remove = async (targets: readonly ObservedRun[]) => {
-    const freed = await deleteRuns(
-      targets.map(({ scenarioId: s, runId: r }) => ({ scenarioId: s, runId: r })),
-    );
+    let freed: number;
+    try {
+      freed = await deleteRuns(targets.map(({ scenarioId: s, runId: r }) => ({ scenarioId: s, runId: r })));
+    } catch (e) {
+      // Some of its files may be gone
+      reload();
+      throw e;
+    }
     toast({
       tone: 'success',
       text: `Deleted run ${runId}.`,
@@ -137,6 +142,7 @@ export function RunPage(props: RunPageProps) {
   }
 
   const { run, files } = data;
+  const actors = actorsOf(files);
   const unreadable =
     run.loadError ??
     (run.formatVersion === KNOWN_FORMAT
@@ -144,7 +150,7 @@ export function RunPage(props: RunPageProps) {
       : `Recorded in format ${String(run.formatVersion)}; this version reads ${String(KNOWN_FORMAT)}`);
   const tabParam = search.get('tab');
   const tab: Tab =
-    tabParam === 'files' || ((tabParam === 'model' || tabParam === 'conversation') && run.actors.length > 0)
+    tabParam === 'files' || ((tabParam === 'model' || tabParam === 'conversation') && actors.length > 0)
       ? tabParam
       : unreadable
         ? 'files'
@@ -170,12 +176,14 @@ export function RunPage(props: RunPageProps) {
       count: files.length,
       panel: <RunFiles files={files} onDownload={saveFile} />,
     },
-    ...(run.actors.length > 0
+    ...(actors.length > 0
       ? [
           {
             id: 'conversation',
             label: 'Conversation',
-            panel: <RunConversation run={run} read={readOn} visible={tab === 'conversation'} />,
+            panel: (
+              <RunConversation run={run} actors={actors} read={readOn} visible={tab === 'conversation'} />
+            ),
           },
           {
             id: 'model',
@@ -183,6 +191,7 @@ export function RunPage(props: RunPageProps) {
             panel: (
               <RunModelCalls
                 run={run}
+                actors={actors}
                 read={readOn}
                 sizeOf={(path) => files.find((f) => f.path === path)?.sizeBytes}
                 onDownload={saveFile}
@@ -203,8 +212,8 @@ export function RunPage(props: RunPageProps) {
         <PageHeader
           title={`${scenarioName}, ${startedText(run)}`}
           summary={
-            run.actors.length > 0
-              ? `Run ${run.runId}, ${count(run.actors.length, 'actor')}: ${run.actors.join(', ')}`
+            actors.length > 0
+              ? `Run ${run.runId}, ${count(actors.length, 'actor')}: ${actors.join(', ')}`
               : `Run ${run.runId}`
           }
           actions={

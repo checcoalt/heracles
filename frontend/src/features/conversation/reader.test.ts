@@ -107,13 +107,13 @@ describe('ConversationReader', () => {
     run.call(2, ['a', 'b'], undefined, { error: 'connection refused' });
     run.call(3, ['a', 'b', 'c'], 'half');
     run.files.set('model/red/c3.response', '{"choi');
-    run.call(4, ['d'], 'kept', { error: 'relay aborted' });
+    run.call(4, ['d'], 'kept', { error: 'unexpected EOF' });
     const { exchanges } = await new ConversationReader(run.read, 'red').update();
     expect(exchanges.map((e) => e.reply.note)).toEqual([
       'The recorded answer is missing from the run.',
       'No answer came: connection refused',
       'Only 6 B of the 44 B of the recorded answer are in the run.',
-      'The answer was cut short: relay aborted',
+      'The answer was cut short: unexpected EOF',
     ]);
     expect(exchanges[2]?.reply.raw).toBe('{"choi');
   });

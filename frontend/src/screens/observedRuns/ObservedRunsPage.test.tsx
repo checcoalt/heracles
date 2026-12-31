@@ -91,15 +91,44 @@ describe('ObservedRunsPage', { timeout: 60_000 }, () => {
     });
   });
 
-  it('keeps the dialog open with the reason when a delete fails', async () => {
-    renderPage({ deleteRuns: () => Promise.reject(new Error('Run 20261213T101455Z is in progress.')) });
+  it('keeps the selection when a run outside it is deleted', async () => {
+    renderPage({ deleteRuns: () => Promise.resolve(0) });
+    await screen.findByRole('table');
+    const last = SAMPLE_RUNS.at(-1);
+    await userEvent.click(screen.getByRole('checkbox', { name: `Select run ${last?.runId ?? ''}` }));
+    const entry = (await openMenu(`run ${dam.runId}`)).getByRole('menuitem', {
+      name: /Delete run/,
+      hidden: true,
+    });
+    await userEvent.click(entry);
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete 1 run' }),
+    );
+    await waitFor(() => {
+      expect(rows()).toHaveLength(SAMPLE_RUNS.length - 1);
+    });
+    expect(screen.getByRole('button', { name: 'Delete 1' })).toBeTruthy();
+  });
+
+  it('keeps the dialog open with the reason when a delete fails, and reads again what is left', async () => {
+    let left = SAMPLE_RUNS;
+    renderPage({
+      load: () => Promise.resolve(left),
+      deleteRuns: () => {
+        left = SAMPLE_RUNS.slice(0, -1);
+        return Promise.reject(new Error('permission denied'));
+      },
+    });
     await screen.findByRole('table');
     const menu = await openMenu(`run ${dam.runId}`);
     await userEvent.click(menu.getByRole('menuitem', { name: /Delete run/, hidden: true }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete 1 run' }));
-    expect(await within(dialog).findByText('Nothing was deleted.')).toBeTruthy();
-    expect(rows()).toHaveLength(SAMPLE_RUNS.length);
+    expect(await within(dialog).findByText('The deletion did not finish.')).toBeTruthy();
+    expect(within(dialog).getByText('permission denied')).toBeTruthy();
+    await waitFor(() => {
+      expect(rows()).toHaveLength(SAMPLE_RUNS.length - 1);
+    });
   });
 
   it('cleans up by age, sending exactly the previewed runs', async () => {
@@ -138,6 +167,34 @@ describe('ObservedRunsPage', { timeout: 60_000 }, () => {
     await userEvent.click(button);
     expect(shown).toBe(`Delete ${String(deleteRuns.mock.calls[0]?.[0].length)} runs`);
     expect(shown).toBe('Delete 3 runs');
+  });
+
+  it('offers to clean up one scenario also when the names did not load', async () => {
+    renderPage({ scenarios: [] });
+    await screen.findByRole('table');
+    await userEvent.click(screen.getByRole('button', { name: 'Clean up' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await userEvent.selectOptions(dialog.getByRole('combobox', { name: 'Scenarios' }), 'modbus-basics');
+    expect(dialog.getByRole('button', { name: 'Delete 2 runs' })).toBeTruthy();
+  });
+
+  it('keeps the scenario chosen for a clean up when a failed one took its runs', async () => {
+    let left = SAMPLE_RUNS;
+    renderPage({
+      load: () => Promise.resolve(left),
+      deleteRuns: () => {
+        left = SAMPLE_RUNS.filter((r) => r.scenarioId !== 'modbus-basics');
+        return Promise.reject(new Error('the answer was lost'));
+      },
+    });
+    await screen.findByRole('table');
+    await userEvent.click(screen.getByRole('button', { name: 'Clean up' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const choice = dialog.getByRole<HTMLSelectElement>('combobox', { name: 'Scenarios' });
+    await userEvent.selectOptions(choice, 'modbus-basics');
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete 2 runs' }));
+    expect(await dialog.findByText('No run started before then.')).toBeTruthy();
+    expect(choice.value).toBe('modbus-basics');
   });
 
   it('says how to get runs when there are none', async () => {

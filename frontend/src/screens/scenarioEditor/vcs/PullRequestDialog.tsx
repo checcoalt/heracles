@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Banner, Dialog, Skeleton, TextField, Textarea, focusFirstError } from '../../../components';
-import { LoadFailedNotice } from '../../../features/loading/LoadFailed';
+import { LoadFailedNotice, StaleNotice } from '../../../features/loading/LoadFailed';
 import { count } from '../../../format/plural';
 import { useResource } from '../../../hooks/useResource';
 import { useSubmit } from '../../../hooks/useSubmit';
@@ -48,7 +48,13 @@ export function PullRequestDialog({ calls, onCancel, onOpened }: PullRequestDial
       return;
     }
     await run(async () => {
-      onOpened(await calls.create(preview.confirm, { title: title.trim(), body }));
+      try {
+        onOpened(await calls.create(preview.confirm, { title: title.trim(), body }));
+      } catch (e) {
+        // The branch may have moved since the preview, or the pull request be open
+        read.reload();
+        throw e;
+      }
     });
   };
 
@@ -70,7 +76,7 @@ export function PullRequestDialog({ calls, onCancel, onOpened }: PullRequestDial
           ? undefined
           : {
               label: 'Open pull request',
-              disabledReason: preview ? blocked : 'Reading GitHub.',
+              disabledReason: preview && !read.refreshing ? blocked : 'Reading GitHub.',
               onClick: () => void open(),
             }
       }
@@ -79,6 +85,14 @@ export function PullRequestDialog({ calls, onCancel, onOpened }: PullRequestDial
         <Banner tone="danger" live title="The pull request did not complete.">
           {failure}
         </Banner>
+      )}
+      {read.stale && (
+        <StaleNotice
+          what="the pull request"
+          {...read.stale}
+          refreshing={read.refreshing}
+          onRetry={read.reload}
+        />
       )}
       {read.status === 'failed' && (
         <LoadFailedNotice what="the pull request" reason={read.failure} onRetry={read.reload} />

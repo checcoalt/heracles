@@ -6,8 +6,9 @@ import type { DeployStep } from './types';
 /**
  * The steps of a deploy, from the backend's events: the networks, then the planned nodes and any
  * other a line names. Nodes start together, so one is waiting until its "node X started". An error
- * that names a node, or the network, is why that step failed; the backend then stops the nodes
- * that had started, and starts no other.
+ * that names a node, or the network, is why that step failed. When the run failed because of one, the
+ * backend stopped the nodes that had started, and started no other; else it is of an action on that
+ * node, and the others go on.
  */
 export function deriveSteps(
   lines: readonly LogLine[],
@@ -28,6 +29,7 @@ export function deriveSteps(
   const ready = lines.some((l) => /^network \S+ ready\b/.test(l.message));
   const creating = opts.busy && lines.length > 0;
   const started = new Set(lines.map(startedNode));
+  const stopped = opts.failed && errors.length > 0;
   const named = lines.map(lineNode).filter((n) => n !== undefined);
   return [
     step(
@@ -36,11 +38,7 @@ export function deriveSteps(
       ready ? 'done' : creating ? 'running' : undefined,
     ),
     ...[...new Set([...(opts.nodes ?? []), ...named])].map((node) =>
-      step(
-        node,
-        (l) => lineNode(l) === node,
-        !started.has(node) ? undefined : errors.length > 0 ? 'stopped' : 'done',
-      ),
+      step(node, (l) => lineNode(l) === node, !started.has(node) ? undefined : stopped ? 'stopped' : 'done'),
     ),
   ];
 }

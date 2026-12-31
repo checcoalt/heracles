@@ -160,6 +160,73 @@ describe('ImportRepositoryDialog', () => {
     expect(calls.importLocal).toHaveBeenCalledWith(expect.anything(), 'swat-stage1', { revision: 'r9' });
   });
 
+  /** Opens the dialog on a repository, with Replace chosen for the taken id swat-stage1. */
+  const replacing = async (calls: ImportCalls, inspect: (id: string) => Promise<Removal>) => {
+    wrap(
+      <ImportRepositoryDialog
+        open
+        onClose={vi.fn()}
+        taken={taken}
+        onImported={vi.fn()}
+        calls={calls}
+        inspect={inspect}
+      />,
+    );
+    const dialog = screen.getByRole('dialog');
+    await find(dialog, 'Repository path', '/r');
+    const id = within(dialog).getByRole('textbox', { name: 'Id' });
+    await userEvent.clear(id);
+    await userEvent.type(id, 'swat-stage1');
+    await userEvent.click(within(dialog).getByRole('radio', { name: /Replace swat-stage1/ }));
+    return within(dialog);
+  };
+
+  it('reads again what a refused replacement loses, so the next try replaces the scenario of now', async () => {
+    const calls = spied();
+    calls.importLocal = vi
+      .fn(() => Promise.resolve())
+      .mockRejectedValueOnce(new Error('The scenario changed.'));
+    const inspect = vi
+      .fn()
+      .mockResolvedValueOnce({ risks: [], revision: 'r9' })
+      .mockResolvedValue({ risks: [{ title: 'Unsaved work', detail: '1 file.' }], revision: 'r10' });
+    const dialog = await replacing(calls, inspect);
+    await userEvent.type(await dialog.findByLabelText('Type swat-stage1 to confirm'), 'swat-stage1');
+    await userEvent.click(dialog.getByRole('button', { name: 'Replace swat-stage1' }));
+    expect(await dialog.findByText('The scenario changed.')).toBeTruthy();
+    expect(await dialog.findByText('Unsaved work')).toBeTruthy();
+    await userEvent.click(dialog.getByRole('button', { name: 'Replace swat-stage1' }));
+    expect(calls.importLocal).toHaveBeenLastCalledWith(expect.anything(), 'swat-stage1', { revision: 'r10' });
+  });
+
+  it('leaves the choice made while a replacement was refused', async () => {
+    const calls = spied();
+    let refuse: (e: Error) => void = () => undefined;
+    calls.importLocal = vi.fn(() => new Promise<void>((_, reject) => (refuse = reject)));
+    const inspect = vi.fn(() => Promise.resolve({ risks: [], revision: 'r9' }));
+    const dialog = await replacing(calls, inspect);
+    await userEvent.type(await dialog.findByLabelText('Type swat-stage1 to confirm'), 'swat-stage1');
+    await userEvent.click(dialog.getByRole('button', { name: 'Replace swat-stage1' }));
+    const rename = dialog.getByRole<HTMLInputElement>('radio', { name: /Import under another id/ });
+    await userEvent.click(rename);
+    refuse(new Error('The scenario changed.'));
+    expect(await dialog.findByText('The scenario changed.')).toBeTruthy();
+    expect(rename.checked).toBe(true);
+    expect(inspect).toHaveBeenCalledOnce();
+  });
+
+  it('reads what replacing would lose again on Retry', async () => {
+    const inspect = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('The disk is gone.'))
+      .mockResolvedValue({ risks: [], revision: 'r9' });
+    const dialog = await replacing(spied(), inspect);
+    expect(await dialog.findByText('The disk is gone.')).toBeTruthy();
+    await userEvent.click(dialog.getByRole('button', { name: 'Retry' }));
+    expect(await dialog.findByLabelText('Type swat-stage1 to confirm')).toBeTruthy();
+    expect(dialog.queryByText('The disk is gone.')).toBeNull();
+  });
+
   it('lists only what the scenario being replaced loses, however late another one answers', async () => {
     const answers = new Map<string, (r: Removal) => void>();
     const inspect = (id: string) => new Promise<Removal>((resolve) => answers.set(id, resolve));
@@ -473,6 +540,136 @@ describe('RestoreDialog', () => {
     await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
     expect(await dialog.findByText('The trash is empty.')).toBeTruthy();
     expect(dialog.getByText('Permission denied.')).toBeTruthy();
+  });
+
+  it('asks about no other scenario when the one it failed to delete has left the trash', async () => {
+    const calls = {
+      ...spied(),
+      purge: vi.fn(() => Promise.reject(new Error('Permission denied.'))),
+      restore: () => Promise.reject(new Error('Disk full.')),
+    };
+    const [, other] = await calls.trash();
+    if (!other) throw new Error('The sample trash holds two scenarios.');
+    const trash = vi.spyOn(calls, 'trash');
+    wrap(<RestoreDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
+    const dialog = within(screen.getByRole('dialog'));
+    await dialog.findByRole('radio', { name: /ospf-routing/ }, { timeout: 3000 });
+    trash.mockResolvedValueOnce([other]);
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    // The list is back with what is left, and the reason above it.
+    expect(await dialog.findByRole('radio', { name: /mqtt-old/ })).toBeTruthy();
+    expect(dialog.queryByText(/^Delete .* permanently\?$/)).toBeNull();
+    expect(dialog.getByText('The deletion failed.')).toBeTruthy();
+    expect(dialog.getByText('Permission denied.')).toBeTruthy();
+    expect(calls.purge).toHaveBeenCalledTimes(1);
+    // A failure is named after the action that failed, and a new question starts without it.
+    await userEvent.click(dialog.getByRole('button', { name: 'Restore' }));
+    expect(await dialog.findByText('The restore failed.')).toBeTruthy();
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    expect(dialog.getByText('Delete mqtt-old permanently?')).toBeTruthy();
+    expect(dialog.queryByText('Disk full.')).toBeNull();
+  });
+
+  it('tries again to delete the same scenario when another one has come first in the trash', async () => {
+    const purge = vi.fn(() => Promise.reject(new Error('Permission denied.')));
+    const calls = { ...spied(), purge };
+    const before = await calls.trash();
+    const newer = { name: 'lab-new', scenario: 'lab', deletedAt: new Date(2026, 11, 20) };
+    const trash = vi.spyOn(calls, 'trash');
+    wrap(<RestoreDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
+    const dialog = within(screen.getByRole('dialog'));
+    await dialog.findByRole('radio', { name: /ospf-routing/ }, { timeout: 3000 });
+    const reread = Promise.resolve([newer, ...before]);
+    trash.mockReturnValueOnce(reread);
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    expect(await dialog.findByText('Permission denied.')).toBeTruthy();
+    await act(() => reread);
+    expect(dialog.getByText('Delete ospf-routing permanently?')).toBeTruthy();
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    const asked = 'ospf-routing-20261211T101500Z-0123abcd';
+    expect(purge.mock.calls).toEqual([[asked], [asked]]);
+    await userEvent.click(dialog.getByRole('button', { name: 'Keep it' }));
+    expect(dialog.getByText('The deletion failed.')).toBeTruthy();
+  });
+
+  it('says which of two copies of one scenario it asks about, by its date and time', async () => {
+    const copy = (hour: number) => ({
+      name: `lab-${String(hour)}`,
+      scenario: 'lab',
+      deletedAt: new Date(2026, 10, 30, hour, 15, 7),
+    });
+    const [nine, eight] = [copy(9), copy(8)];
+    const trash = vi.fn(() => Promise.resolve([eight])).mockResolvedValueOnce([nine, eight]);
+    const calls = { ...spied(), trash, purge: () => Promise.reject(new Error('Permission denied.')) };
+    wrap(<RestoreDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
+    const dialog = within(screen.getByRole('dialog'));
+    const lost = (deletedAt: Date) =>
+      `Deleted ${formatFull(deletedAt)}. Its files, passwords, local history and recorded runs cannot be brought back.`;
+    await dialog.findAllByRole('radio', { name: /lab/ });
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    expect(dialog.getByText(lost(nine.deletedAt))).toBeTruthy();
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    await dialog.findByRole('radio', { name: /lab/ });
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    expect(dialog.getByText(lost(eight.deletedAt))).toBeTruthy();
+  });
+
+  it('does not ask again about a deleted scenario when an older list answers late', async () => {
+    const purge = vi.fn(() => Promise.resolve()).mockRejectedValueOnce(new Error('Permission denied.'));
+    const calls = { ...spied(), purge };
+    const before = await calls.trash();
+    const trash = vi.spyOn(calls, 'trash');
+    wrap(<RestoreDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
+    const dialog = within(screen.getByRole('dialog'));
+    await dialog.findByRole('radio', { name: /ospf-routing/ }, { timeout: 3000 });
+    let answer: (list: typeof before) => void = () => undefined;
+    const late = new Promise<typeof before>((resolve) => {
+      answer = resolve;
+    });
+    trash.mockReturnValueOnce(late);
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    await dialog.findByText('Permission denied.');
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    await dialog.findByRole('radio', { name: /mqtt-old/ });
+    await act(async () => {
+      answer(before);
+      await late;
+    });
+    // The old list has landed, and it brings no question with it.
+    expect(dialog.queryByText('Delete ospf-routing permanently?')).toBeNull();
+    expect(dialog.getByRole('radio', { name: /ospf-routing/ })).toBeTruthy();
+    expect(purge).toHaveBeenCalledTimes(2);
+  });
+
+  it('says that the list is old when it could not be read again', async () => {
+    const calls = { ...spied(), purge: () => Promise.reject(new Error('Permission denied.')) };
+    const trash = vi.spyOn(calls, 'trash');
+    wrap(<RestoreDialog open onClose={vi.fn()} taken={taken} onImported={vi.fn()} calls={calls} />);
+    const dialog = within(screen.getByRole('dialog'));
+    await dialog.findByRole('radio', { name: /ospf-routing/ }, { timeout: 3000 });
+    trash.mockRejectedValueOnce(new Error('Disk error.'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    expect(await dialog.findByText(/Showing the deleted scenarios as of .* Disk error\./)).toBeTruthy();
+  });
+
+  it('keeps the focus in the dialog when the last one is deleted', async () => {
+    const calls = { ...spied(), purge: () => Promise.resolve() };
+    const [last] = await calls.trash();
+    if (!last) throw new Error('The sample trash is empty.');
+    calls.trash = () => Promise.resolve([last]);
+    const onClose = vi.fn();
+    wrap(<RestoreDialog open onClose={onClose} taken={taken} onImported={vi.fn()} calls={calls} />);
+    const dialog = within(screen.getByRole('dialog'));
+    await userEvent.click(await dialog.findByRole('button', { name: 'Delete permanently' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete permanently' }));
+    expect(await dialog.findByText('The trash is empty.')).toBeTruthy();
+    // The focus is on Close, not lost with the button that went away
+    await userEvent.keyboard('{Enter}');
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('says when the trash is empty', async () => {

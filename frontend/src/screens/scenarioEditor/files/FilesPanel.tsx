@@ -49,7 +49,7 @@ import { useUpload, type UploadCalls } from './useUpload';
 import './FilesPanel.css';
 import { NoMatches } from '../../../features/lists/NoMatches';
 import { useSlow } from '../../../hooks/useSlow';
-import { LoadFailedNotice } from '../../../features/loading/LoadFailed';
+import { LoadFailedNotice, StaleNotice, type StaleNoticeProps } from '../../../features/loading/LoadFailed';
 
 /** The type a row carries while dragged inside the tree. */
 const DRAG_TYPE = 'application/x-heracles-scenario-file';
@@ -63,6 +63,8 @@ export interface FilesPanelProps extends FileEditorCalls, UploadCalls {
   /** Why the files could not be listed; Retry calls `onRetry`. */
   error?: string;
   onRetry?: () => void;
+  /** Why a later read failed, and when the files shown were listed. */
+  stale?: Omit<StaleNoticeProps, 'what'>;
   /** The scenario is deployed: the editor says when the nodes see an edit. */
   deployed?: boolean;
   /** Creates a file, empty unless its text is given; a rejection was told already. */
@@ -122,6 +124,7 @@ export function FilesPanel({
   folders = [],
   loading = false,
   error,
+  stale,
   onRetry,
   deployed = false,
   maxUploadBytes,
@@ -601,6 +604,7 @@ export function FilesPanel({
         onDrop(e, ROOT);
       }}
     >
+      {stale && <StaleNotice what="the files" {...stale} />}
       <div className="sc-files__bar">
         {!empty && (
           <Button label="Upload" size="sm" icon={UploadIcon} onClick={() => uploadRef.current?.click()} />

@@ -40,6 +40,7 @@ import {
   OUTCOME,
   outcomeOf,
   runKey,
+  scenarioOptions,
   shortId,
   spaceByScenario,
   startedText,
@@ -151,7 +152,7 @@ export function ObservedRunsPage({
   const names = useMemo(() => new Map(scenarios.map((s) => [s.id, s.name])), [scenarios]);
   const nameOf = useCallback((id: string) => names.get(id) ?? id, [names]);
 
-  /** Deletes the runs in one request; their rows show "Deleting" until it answers. */
+  /** Deletes the runs in one request; their rows show "Deleting" until it answers. A failure is the caller's to show. */
   const remove = async (targets: readonly ObservedRun[]) => {
     const keys = targets.map(runKey);
     setBusy((b) => new Set([...b, ...keys]));
@@ -159,7 +160,6 @@ export function ObservedRunsPage({
       const freed = await deleteRuns(targets.map(({ scenarioId, runId }) => ({ scenarioId, runId })));
       const gone = new Set(keys);
       setRuns((cur) => cur?.filter((r) => !gone.has(runKey(r))) ?? cur);
-      setSelected(new Set());
       setDeleting(null);
       setCleanUp(false);
       toast({
@@ -167,6 +167,10 @@ export function ObservedRunsPage({
         text: `Deleted ${count(targets.length, 'run')}.`,
         detail: `${formatBytes(freed)} freed.`,
       });
+    } catch (e) {
+      // Some of the runs may be gone
+      reload();
+      throw e;
     } finally {
       setBusy((b) => new Set([...b].filter((k) => !keys.includes(k))));
     }
@@ -219,10 +223,7 @@ export function ObservedRunsPage({
       matchesStarted(r, filters.started, now),
   );
   const space = spaceByScenario(all);
-  const scenarioOptions: SelectOption[] = [
-    { value: '', label: 'All scenarios' },
-    ...space.map((s) => ({ value: s.scenarioId, label: nameOf(s.scenarioId) })),
-  ];
+  const inScenarios = scenarioOptions(all, nameOf);
   const setF = (change: Partial<Filters>) => {
     setFilters(change);
   };
@@ -393,7 +394,7 @@ export function ObservedRunsPage({
                 <>
                   <Select
                     label="Scenario"
-                    options={scenarioOptions}
+                    options={inScenarios}
                     value={filters.scenario}
                     onChange={(e) => {
                       setF({ scenario: e.target.value });
@@ -418,7 +419,7 @@ export function ObservedRunsPage({
                 </>
               }
               active={[
-                ...chip('scenario', 'Scenario', scenarioOptions),
+                ...chip('scenario', 'Scenario', inScenarios),
                 ...chip('outcome', 'Outcome', OUTCOMES),
                 ...chip('started', 'Started', STARTED),
               ]}
@@ -468,7 +469,6 @@ export function ObservedRunsPage({
             setCleanUp(false);
           }}
           runs={runs}
-          scenarios={scenarios}
           nameOf={nameOf}
           onConfirm={remove}
         />

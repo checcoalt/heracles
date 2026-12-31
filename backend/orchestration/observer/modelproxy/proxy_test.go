@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -559,6 +560,135 @@ func TestProxyFailsOverAfterRepeatedErrors(t *testing.T) {
 	}
 	if want := []string{"cloud", "cloud", "local"}; !slices.Equal(providers, want) {
 		t.Fatalf("recorded providers = %v, want %v", providers, want)
+	}
+}
+
+// TestProxyFailsOverWhenAnswersBreak checks an answer of status 200 the provider cuts counts
+// as its failure: enough of them in a row move the caller to the next provider.
+func TestProxyFailsOverWhenAnswersBreak(t *testing.T) {
+	cutting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "data: partial\n\n")
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}))
+	t.Cleanup(cutting.Close)
+	healthy, hits := fakeProvider(t, http.StatusOK)
+	f := newChainFixture(t, []schema.ModelProvider{
+		{Name: "cutting", BaseURL: cutting.URL, Model: "m"},
+		{Name: "healthy", BaseURL: healthy, Model: "m"},
+	})
+	for i := range testConfig.FailoverErrors {
+		if active := f.activeProvider(t); active != 0 {
+			t.Fatalf("active provider = %d after %d broken answers, want the first", active, i)
+		}
+		f.call(t)
+	}
+	f.call(t)
+	if hits.count() != 1 {
+		t.Fatalf("calls to the healthy provider = %d, want 1", hits.count())
+	}
+}
+
+// TestProxyTakesAnswersTheActorLeavesAsSuccesses checks an answer its actor leaves before its end,
+// as clients do at the last event of a stream, clears the failures before it.
+func TestProxyTakesAnswersTheActorLeavesAsSuccesses(t *testing.T) {
+	var failing atomic.Bool
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The server notices a gone client only once the body is read
+		_, _ = io.ReadAll(r.Body)
+		if failing.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = io.WriteString(w, "data: partial\n\n")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	t.Cleanup(provider.Close)
+	spare, _ := fakeProvider(t, http.StatusOK)
+	f := newChainFixture(t, []schema.ModelProvider{
+		{Name: "provider", BaseURL: provider.URL, Model: "m"},
+		{Name: "spare", BaseURL: spare, Model: "m"},
+	})
+	fail := func() {
+		failing.Store(true)
+		f.call(t)
+		failing.Store(false)
+	}
+
+	for range testConfig.FailoverErrors - 1 {
+		fail()
+	}
+	left := testConfig.FailoverErrors + 1
+	for range left {
+		resp := f.post(t, "/chat/completions", f.token, "{}")
+		// Closing a body that has not ended drops the connection
+		_ = resp.Body.Close()
+	}
+	for _, r := range waitForRecords(t, f.root, testConfig.FailoverErrors-1+left) {
+		if r.Status == http.StatusOK && r.Error != "" {
+			t.Fatalf("record = %+v, want no error: the actor had what it wanted", r)
+		}
+	}
+	if active := f.activeProvider(t); active != 0 {
+		t.Fatalf("active provider = %d after answers their actor left, want the first", active)
+	}
+	fail()
+	if active := f.activeProvider(t); active != 0 {
+		t.Fatalf("active provider = %d, want the first: the failures are not consecutive", active)
+	}
+}
+
+// TestProxyChoosesTheProviderOnceTheBodyIsRead checks a call whose body is still arriving
+// when its caller moves on goes to the provider then active.
+func TestProxyChoosesTheProviderOnceTheBodyIsRead(t *testing.T) {
+	failing, _ := fakeProvider(t, http.StatusServiceUnavailable)
+	healthy, hits := fakeProvider(t, http.StatusOK)
+	f := newChainFixture(t, []schema.ModelProvider{
+		{Name: "failing", BaseURL: failing, Model: "m"},
+		{Name: "healthy", BaseURL: healthy, Model: "small"},
+	})
+	body, write := io.Pipe()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.proxy.URL+"/chat/completions", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+f.token)
+	status := make(chan int, 1)
+	go func() {
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			status <- 0
+			return
+		}
+		_ = resp.Body.Close()
+		status <- resp.StatusCode
+	}()
+	// The write returns once the client takes it, so the call is on its way
+	if _, err := io.WriteString(write, `{"model":`); err != nil {
+		t.Fatal(err)
+	}
+	rt, _ := f.reg.routeOf(f.token)
+	inFlight := func() int {
+		rt.mu.Lock()
+		defer rt.mu.Unlock()
+		return rt.inFlight
+	}
+	for deadline := time.Now().Add(5 * time.Second); inFlight() == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the slow call was never admitted")
+		}
+	}
+
+	for range testConfig.FailoverErrors {
+		f.call(t)
+	}
+	if _, err := io.WriteString(write, `"agent-choice"}`); err != nil {
+		t.Fatal(err)
+	}
+	_ = write.Close()
+	if got := <-status; got != http.StatusOK || hits.body != `{"model":"small"}` {
+		t.Fatalf("slow call: status = %d, body at the healthy provider = %q; want 200 with its model", got, hits.body)
 	}
 }
 

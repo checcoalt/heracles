@@ -13,7 +13,7 @@ export type { LogLevel, LogLine } from './logRecord';
 export interface LogViewProps {
   label: string;
   lines: readonly LogLine[];
-  /** New lines may still arrive: the view follows the end until the user scrolls up. */
+  /** New lines are arriving: they are announced, and "Follow" brings back who scrolled up. */
   live?: boolean;
 }
 
@@ -25,8 +25,9 @@ function count(n: number): string {
 /**
  * A log in the CLI's style: time, the level on five columns in its color, the component, the
  * message and the key=value attributes, quoted as the backend console quotes them. Lines wrap by
- * default; the wrap toggle keeps each on one line with horizontal scrolling. A live log follows its end until the user scrolls up, and "Follow"
- * brings it back. The text is as large as the user chose for every log.
+ * default; the wrap toggle keeps each on one line with horizontal scrolling. A log
+ * follows its end as lines come. Scrolling up stops that, and a live log then shows "Follow"; scrolling
+ * back to the end resumes it. The text is as large as the user chose for every log.
  */
 export function LogView({ label, lines, live = false }: LogViewProps) {
   const labelId = useId();
@@ -79,8 +80,7 @@ export function LogView({ label, lines, live = false }: LogViewProps) {
         aria-live={live ? 'polite' : 'off'}
         tabIndex={0}
         onScroll={(e) => {
-          const el = e.currentTarget;
-          if (live) setFollow(atEnd(el));
+          setFollow(atEnd(e.currentTarget));
         }}
       >
         {lines.map((l, i) => {

@@ -52,7 +52,8 @@ type record struct {
 	ResponseContentType string `json:"response_content_type,omitempty"`
 	RequestBytes        int64  `json:"request_bytes"`
 	ResponseBytes       int64  `json:"response_bytes"`
-	// Error is the first failure that cut the exchange short, if any.
+	// Error is the first failure that cut the exchange short, if any. An actor
+	// that leaves an answer of a success status is none.
 	Error string `json:"error,omitempty"`
 }
 
@@ -79,6 +80,8 @@ type exchange struct {
 	respFile *os.File
 	// broken is set once a write to the record failed.
 	broken bool
+	// cut is set once reading the response body failed.
+	cut bool
 }
 
 // open starts recording one exchange of c with provider: it finds the open
@@ -159,6 +162,14 @@ func (e *exchange) fail(err error) {
 	e.failLocked(err)
 }
 
+// cutShort is fail for an error reading the response body.
+func (e *exchange) cutShort(err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.cut = true
+	e.failLocked(err)
+}
+
 // failLocked is fail for a caller already holding mu.
 func (e *exchange) failLocked(err error) {
 	if e.meta.Error == "" {
@@ -177,6 +188,26 @@ func (e *exchange) recordBroken() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.broken
+}
+
+// endRelay settles how the relay ended and returns how that counts toward
+// failover: a success, whose record keeps no error, once the response was relayed,
+// whole or until its actor left; the provider's failure when it cut the body. It is
+// neutral for an error status, which counted when it arrived, for a call without a
+// response and for a broken record.
+func (e *exchange) endRelay(actorLeft bool) outcome {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	switch {
+	case e.meta.Status == 0, outcomeOf(e.meta.Status) != succeeded, e.broken:
+		return neutral
+	case e.cut && !actorLeft:
+		return failed
+	default:
+		// Only the actor's departure is left to have cut it
+		e.meta.Error = ""
+		return succeeded
+	}
 }
 
 // close closes the response file and appends the exchange's record to the node's
@@ -254,7 +285,7 @@ func (t *teeBody) Read(p []byte) (int, error) {
 	}
 	// Keep a genuine transport failure, not the normal end of the body
 	if err != nil && !errors.Is(err, io.EOF) {
-		t.ex.fail(err)
+		t.ex.cutShort(err)
 	}
 	return n, err
 }

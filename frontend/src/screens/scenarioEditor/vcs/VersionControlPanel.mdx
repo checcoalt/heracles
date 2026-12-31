@@ -20,7 +20,8 @@ steps; the history in its own tab.
   Check GitHub beside it, and "Checked 2 min ago", or why the check just made failed.
 - **Next steps:** `Steps` in the path variant, three steps:
   1. **Commit:** with changes, the list (letter M, A, D, R, read as a word; the path from `src/`;
-     a short summary), the Commit message and Review and commit. Without: done, "no changes".
+     a short summary), the Commit message, Include secrets, which is off again after each commit, and
+     Review and commit. Without: done, "no changes".
   2. **Publish to GitHub:** Connect GitHub account when signed out; the warning Banner when both sides changed (Heracles does not merge); Pull N
      commits when GitHub is ahead; the commits to send and Review and push when this branch is
      ahead ("and 59 older" under the ones the history lists; no list when GitHub has them on another
@@ -40,7 +41,9 @@ steps; the history in its own tab.
 - **One primary button:** only the step to do now has it; the steps after it say what unlocks them.
 - **Switching** with changes not committed is refused, not disabled: the menu item stays
   available and choosing it shows, as an alert under the branch, "main is not shown: switching
-  needs the 4 changes committed first."
+  needs the changes committed first. Commit them in Next steps, then switch." Each refusal is
+  announced once, and the alert does not give the number of changes, which can move while it shows.
+  It goes once everything is committed, or main is the branch shown or is gone.
 - **New branch** asks the name in a small Dialog, checked on blur and on Create (empty, characters
   Git refuses, two dots, a leading or trailing dot, dash or slash, an existing branch).
 - **Not linked:** the EmptyState "Not under version control" with Link to GitHub (primary; signs in
@@ -48,7 +51,8 @@ steps; the history in its own tab.
 - **Unlink** (`UnlinkDialog`) asks once: what the scenario keeps, that the linked scenario goes to
   the trash, and which commits exist only here ("tune-valve: 2 commits", in a warning Banner) or
   that none does. It is refused, with the reason in place of the button, while a push or a pull
-  request is being sent. It works while the scenario is deployed.
+  request is being sent. It works while the scenario is deployed. When it fails, the reason stays in
+  the dialog, which checks again, so the next try is about the scenario as it is.
 - **Git storage damaged** (its repository or its binding is missing or cannot be read): the
   failed-load banner with the reason and Retry, and Unlink under it.
 - **Push** opens the push preview: the destination and the commits it will send, newest first, then
@@ -59,7 +63,8 @@ steps; the history in its own tab.
   sources; with commits on both sides they are not offered.
 - **Pull request** (`PullRequestDialog`): the pull request already open for the branch, or the title
   and the description of a new one, with what it would hold; or why it cannot be opened from here. When opening it fails, the
-  dialog stays with "The pull request did not complete." and the reason.
+  dialog stays with "The pull request did not complete.", the reason and what was typed, and reads
+  GitHub again.
 - **Commit review** (`CommitReviewDialog`, large): "Commit 4 changes to tune-valve", "Recorded
   locally; Push sends them to GitHub later.", the prepared changes on the left, the unified diff of
   the selected one on the right (`DiffView`: colored added and removed lines, old and new line
@@ -73,7 +78,8 @@ steps; the history in its own tab.
   `stale`: "The scenario changed since you reviewed it." with Review again, which prepares anew;
   Commit says "Review the changes again first." until then.
 - **Loading and errors:** a status at once, the skeleton after one second; an error Banner with
-  the cause and Retry.
+  the cause and Retry. When a later read fails, the state read before stays, under a warning Banner with
+  when it was read, the cause and Retry.
 
 ## Data
 

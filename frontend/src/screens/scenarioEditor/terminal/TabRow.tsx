@@ -45,7 +45,7 @@ export interface TabRowProps {
   openEntries: readonly MenuEntry[];
   /** The tab menu's entries, for the tab shown. */
   tabEntries: readonly MenuEntry[];
-  /** Buttons at the end of the row: the dock's own, on its last group. */
+  /** Buttons at the end of the row: the group's download and, on the last group, the dock's own. */
   actions?: ReactNode;
 }
 

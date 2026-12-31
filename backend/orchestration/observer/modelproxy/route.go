@@ -18,7 +18,7 @@ type upstream struct {
 
 // route is one caller's ordered provider chain and the failover state over
 // it: the provider now serving the caller and its consecutive failures. It
-// only moves forward; a new token starts a new route.
+// only moves forward; issuing the token again starts a new route.
 type route struct {
 	caller    Caller
 	upstreams []upstream
@@ -52,7 +52,8 @@ func newRoute(c Caller, providers []schema.ModelProvider) (*route, error) {
 type outcome int
 
 const (
-	// neutral leaves the failure count alone: the request itself was at fault.
+	// neutral leaves the failure count alone: the attempt says nothing of the
+	// provider, or has counted already.
 	neutral outcome = iota
 	// succeeded resets the failure count.
 	succeeded
@@ -60,14 +61,15 @@ const (
 	failed
 )
 
-// outcomeOf classifies an upstream status: auth refusals, rate limits and
-// server errors are the provider's failure, any other 4xx the request's.
+// outcomeOf classifies an upstream status: auth refusals, exhausted
+// credit, rate limits and server errors are the provider's failure, any other 4xx the request's.
+// A 101 says nothing yet: the reverse proxy refuses the switch and reports it.
 func outcomeOf(status int) outcome {
 	switch {
-	case status == http.StatusUnauthorized, status == http.StatusForbidden,
-		status == http.StatusTooManyRequests, status >= http.StatusInternalServerError:
+	case status == http.StatusUnauthorized, status == http.StatusPaymentRequired,
+		status == http.StatusForbidden, status == http.StatusTooManyRequests, status >= http.StatusInternalServerError:
 		return failed
-	case status >= http.StatusBadRequest:
+	case status >= http.StatusBadRequest, status == http.StatusSwitchingProtocols:
 		return neutral
 	default:
 		return succeeded

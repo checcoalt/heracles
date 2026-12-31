@@ -46,23 +46,29 @@ func TestRegistryIssuerouteOf(t *testing.T) {
 	}
 }
 
-// TestRegistryReissueReplacesToken checks issuing again for the same caller
-// invalidates its previous token.
-func TestRegistryReissueReplacesToken(t *testing.T) {
+// TestRegistryReissueKeepsToken checks issuing again for the same caller gives the token it
+// holds, now bound to the new providers and starting from the first of them.
+func TestRegistryReissueKeepsToken(t *testing.T) {
 	reg := NewRegistry()
-	old, err := reg.Issue("plant", "attacker", chain)
+	first, err := reg.Issue("plant", "attacker", chain)
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
-	fresh, err := reg.Issue("plant", "attacker", chain)
+	before, _ := reg.routeOf(first)
+	before.report(0, failed, 1)
+	second, err := reg.Issue("plant", "attacker", []schema.ModelProvider{{Name: "other", BaseURL: "https://other"}})
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
-	if _, ok := reg.routeOf(old); ok {
-		t.Fatal("the replaced token still resolves")
+	if second != first {
+		t.Fatal("issuing again replaced the token, which the node's old container still holds")
 	}
-	if _, ok := reg.routeOf(fresh); !ok {
-		t.Fatal("the fresh token does not resolve")
+	rt, ok := reg.routeOf(first)
+	if !ok {
+		t.Fatal("the token does not resolve")
+	}
+	if index, up := rt.current(); index != 0 || up.Name != "other" {
+		t.Fatalf("current = %d %q, want the first of the new providers", index, up.Name)
 	}
 }
 
@@ -82,13 +88,13 @@ func TestRegistryRevoke(t *testing.T) {
 		t.Fatal("another scenario's token was revoked")
 	}
 
-	// A revoked caller can be issued a new token
+	// A revoked caller is issued a new token
 	again, err := reg.Issue("plant", "attacker", chain)
 	if err != nil {
 		t.Fatalf("Issue after revoke: %v", err)
 	}
-	if _, ok := reg.routeOf(again); !ok {
-		t.Fatal("a token issued after revoke does not resolve")
+	if _, ok := reg.routeOf(again); !ok || again == gone {
+		t.Fatal("a caller issued again after revoke needs a new token that resolves")
 	}
 }
 

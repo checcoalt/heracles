@@ -36,6 +36,11 @@ describe('model calls', () => {
   it('reads the status as success, warning or danger', () => {
     const c = { status: 200 } as ModelExchange;
     expect(callStatus(c)).toEqual({ label: '200', tone: 'success' });
+    expect(callStatus({ ...c, error: 'unexpected EOF' })).toEqual({
+      label: '200, cut short',
+      tone: 'danger',
+    });
+    expect(callStatus({ ...c, status: 529, error: 'unexpected EOF' }).label).toBe('529');
     expect(callStatus({ ...c, status: 0 }).label).toBe('No response');
     expect(callStatus({ ...c, status: 529 }).tone).toBe('danger');
     expect(callStatus({ ...c, status: 400 }).tone).toBe('warning');

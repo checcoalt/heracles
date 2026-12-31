@@ -42,10 +42,10 @@ const signedIn: Decorator = (Story) => (
 /** The panel on local state: branches, commits and pushes work in the story. */
 function Live({
   status,
-  stale = false,
+  staleReview = false,
   ...rest
-}: { status: VcsStatus; stale?: boolean } & Partial<VersionControlPanelProps>) {
-  const local = useLocalVcs(status, { stale });
+}: { status: VcsStatus; staleReview?: boolean } & Partial<VersionControlPanelProps>) {
+  const local = useLocalVcs(status, { stale: staleReview });
   return <VersionControlPanel {...local} {...rest} />;
 }
 
@@ -169,7 +169,7 @@ export const CommitAsksAuthor: Story = {
 /** The branch changed since the review: nothing is committed, Review again prepares it anew. */
 export const CommitStale: Story = {
   render: () => (
-    <Live status={AHEAD_WITH_CHANGES} stale initial={{ message: 'Tune the inlet valve model' }} />
+    <Live status={AHEAD_WITH_CHANGES} staleReview initial={{ message: 'Tune the inlet valve model' }} />
   ),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
@@ -206,6 +206,13 @@ export const PullRequest: Story = {
 
 /** Loading: the skeleton shows after a second. */
 export const Loading: Story = { args: { loading: true } };
+
+/** A later read failed: the state read before stays, with when it was read, the cause and Retry. */
+export const NotRefreshed: Story = {
+  args: {
+    stale: { reason: 'The Heracles backend did not answer in 10 s.', asOf: new Date(), onRetry: noop },
+  },
+};
 
 /** The state could not be read: the cause and Retry. */
 export const Failed: Story = {

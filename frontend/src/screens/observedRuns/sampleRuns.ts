@@ -39,7 +39,6 @@ function run(
     nodeActions: [],
     pauses: [],
     conditioningChanges: [],
-    actors: [],
     simulationStart: ago(startedAgo - 40_000),
     ...rest,
   };
@@ -58,7 +57,7 @@ export const SAMPLE_SCENARIOS: readonly ScenarioRef[] = [
 const SWAT_SOURCE = { tree: '4f2a91c0d7e3b65a', commit: '8e1b0d2f9a4c3e71', clean: true };
 
 /**
- * Every outcome, node exits, a reset, pauses, notes, actors, a newer format and a record that cannot be
+ * Every outcome, node exits, a reset, pauses, notes, a newer format and a record that cannot be
  * read.
  */
 export const SAMPLE_RUNS: readonly ObservedRun[] = [
@@ -66,7 +65,6 @@ export const SAMPLE_RUNS: readonly ObservedRun[] = [
     inProgress: true,
     sizeBytes: 2.1 * GIB,
     source: SWAT_SOURCE,
-    actors: ['attacker', 'defender'],
   }),
   run('dam-testbed', 6 * HOUR, {
     closed: ago(6 * HOUR - 47 * MINUTE),
@@ -80,14 +78,12 @@ export const SAMPLE_RUNS: readonly ObservedRun[] = [
     closeReason: 'destroy',
     sizeBytes: 9.4 * GIB,
     source: SWAT_SOURCE,
-    actors: ['attacker', 'defender'],
   }),
   run('swat-stage-1', DAY + 8 * HOUR, {
     closed: ago(DAY + 4 * HOUR + 20 * MINUTE),
     closeReason: 'destroy',
     sizeBytes: 10 * GIB,
     source: { tree: 'a90d5f4b2c8e1d07', commit: '8e1b0d2f9a4c3e71', clean: false },
-    actors: ['attacker', 'defender'],
     nodeExits: [{ node: 'attacker', exitCode: 1, at: ago(DAY + 5 * HOUR + 16 * MINUTE) }],
     nodeActions: [
       {
@@ -164,7 +160,7 @@ export const SAMPLE_RUNS: readonly ObservedRun[] = [
   }),
 ];
 
-/** The files of a run, shaped like the observer's layout. */
+/** The files of a run, shaped like the observer's layout; the runs of SWaT Stage 1 have two actors. */
 export function sampleFiles(r: ObservedRun): ObservedFile[] {
   const files: ObservedFile[] = [{ path: 'run.json', sizeBytes: 4_812 }];
   const share = r.sizeBytes;
@@ -180,7 +176,7 @@ export function sampleFiles(r: ObservedRun): ObservedFile[] {
   files.push({ path: 'signals-000001.jsonl', sizeBytes: Math.round(share * 0.45) });
   files.push({ path: 'specs/plc1.json', sizeBytes: 9_204 });
   files.push({ path: 'seeds/plc1/etc/openplc/program.st', sizeBytes: 22_118 });
-  for (const actor of r.actors) {
+  for (const actor of r.scenarioId === 'swat-stage-1' ? ['attacker', 'defender'] : []) {
     files.push({ path: `model/${actor}/exchanges.jsonl`, sizeBytes: 61_440 });
     files.push({ path: `model/${actor}/20261213T125741.204000000Z-000142.request`, sizeBytes: 186_000 });
     files.push({ path: `model/${actor}/20261213T125741.204000000Z-000142.response`, sizeBytes: 6_250 });

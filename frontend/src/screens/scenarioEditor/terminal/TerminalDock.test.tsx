@@ -247,7 +247,7 @@ describe('TerminalDock open for a node', () => {
           { name: 'defender', running: true, actor: true },
           { name: 'plc-1', running: true },
         ]}
-        conversation={{ read, live: false, action: <a href="/run">Open the run</a> }}
+        conversation={{ run: 'r1', read, live: false, action: <a href="/run">Open the run</a> }}
       />,
     );
     await userEvent.click(screen.getByRole('button', { name: /Open for a node/ }));
@@ -263,7 +263,7 @@ describe('TerminalDock open for a node', () => {
   it('reads a conversation only while its tab is the one shown', async () => {
     const read = vi.fn(sampleReader('defender', []));
     const base = [...RUNNING_TABS.slice(0, 1), nodeTab('defender', 'conversation')];
-    render(<Dock base={base} conversation={{ read, live: true }} />);
+    render(<Dock base={base} conversation={{ run: 'r1', read, live: true }} />);
     expect(screen.getByRole('tab', { name: 'Deploy', selected: true })).toBeTruthy();
     expect(read).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('tab', { name: 'defender conversation' }));
@@ -377,6 +377,15 @@ describe('TerminalDock log tools', () => {
     const [name, text] = onDownload.mock.calls[0] as [string, string];
     expect(name).toBe('deploy.log');
     expect(text.split('\n')[0]).toBe('14:02:11.204 INFO  [orchestration] "starting signal bus"');
+  });
+
+  it('downloads the log of each group from its own row', async () => {
+    const onDownload = vi.fn();
+    render(<Dock onDownload={onDownload} initial={{ second: ['plc-1-logs'] }} />);
+    // The left group shows the deploy, the right one a node
+    await userEvent.click(screen.getByRole('button', { name: 'Download the full log' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Download the lines kept' }));
+    expect(onDownload.mock.calls.map(([name]) => name as string)).toEqual(['deploy.log', 'plc-1-logs.log']);
   });
 
   it('downloads the whole log of a node from the backend, or the lines kept once it is gone', async () => {
