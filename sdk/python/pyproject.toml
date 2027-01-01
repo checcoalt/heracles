@@ -18,7 +18,7 @@ classifiers = [
 # The floors are the versions the generated bindings require (tests/test_packaging.py).
 dependencies = [
     "grpcio>=1.81.1,<2",
-    "protobuf>=6.33.5,<7",
+    "protobuf>=6.33.5,<8",
 ]
 
 [project.urls]
